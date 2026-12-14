@@ -138,6 +138,58 @@
     });
   };
 
+  /* ---------- price range slider ---------- */
+  // Prices run from a few hundred dollars (rent) to millions, so the
+  // slider moves through rounded steps instead of a straight line.
+  // The far left means "no minimum", the far right "no maximum".
+  const PRICE_STEPS = [0, 500, 1000, 2000, 5000, 10000, 20000, 30000, 50000, 75000, 100000,
+    150000, 200000, 300000, 500000, 750000, 1000000, 2000000, 5000000, Infinity];
+  const fmtMoney = v => v >= 1e6 ? `$${+(v / 1e6).toFixed(2)}M` : v >= 1000 ? `$${+(v / 1000).toFixed(1)}k` : `$${v}`;
+  const stepIndex = (v, fallback) => {
+    const n = parseFloat(v);
+    if (isNaN(n)) return fallback;
+    const i = PRICE_STEPS.findIndex(s => s >= n);
+    return i < 0 ? PRICE_STEPS.length - 1 : i;
+  };
+  LT.initPriceRange = function (form) {
+    const box = form.querySelector(".price-range");
+    if (!box) return;
+    const lo = box.querySelector(".pr-min"), hi = box.querySelector(".pr-max");
+    const minIn = form.elements.min_price, maxIn = form.elements.max_price;
+    const last = PRICE_STEPS.length - 1;
+    [lo, hi].forEach(r => { r.min = 0; r.max = last; r.step = 1; });
+    const fromInputs = () => {
+      lo.value = stepIndex(minIn.value, 0);
+      hi.value = stepIndex(maxIn.value, last);
+      paint();
+    };
+    function paint() {
+      const a = +lo.value, b = +hi.value;
+      box.querySelector(".pr-fill").style.left = (a / last * 100) + "%";
+      box.querySelector(".pr-fill").style.right = (100 - b / last * 100) + "%";
+      const label = a === 0 && b === last ? "Any"
+        : a === 0 ? `up to ${fmtMoney(PRICE_STEPS[b])}`
+        : b === last ? `${fmtMoney(PRICE_STEPS[a])}+`
+        : `${fmtMoney(PRICE_STEPS[a])} – ${fmtMoney(PRICE_STEPS[b])}`;
+      box.querySelector(".pr-value").textContent = label;
+    }
+    function onInput(e) {
+      // keep the two thumbs from crossing
+      if (+lo.value > +hi.value) { if (e.target === lo) lo.value = hi.value; else hi.value = lo.value; }
+      // when both sit at the right end, let the min thumb be grabbed
+      lo.style.zIndex = +lo.value === last ? 3 : 1;
+      minIn.value = +lo.value === 0 ? "" : PRICE_STEPS[+lo.value];
+      maxIn.value = +hi.value === last ? "" : PRICE_STEPS[+hi.value];
+      paint();
+    }
+    [lo, hi].forEach(r => {
+      r.addEventListener("input", onInput);
+      r.addEventListener("change", () => { if (!form.classList.contains("sheet-open")) form.requestSubmit(); });
+    });
+    form.addEventListener("reset", () => { minIn.value = ""; maxIn.value = ""; setTimeout(fromInputs, 0); });
+    fromInputs();
+  };
+
   /* ---------- theme toggle ---------- */
   function effectiveTheme() {
     const set = document.documentElement.dataset.theme;
@@ -155,6 +207,7 @@
   /* ---------- filter form: chips + phone sheet ---------- */
   LT.initFilters = function (form) {
     const field = name => form.elements[name];
+    LT.initPriceRange(form);
 
     // Chips mirror a select: clicking sets it and submits.
     form.querySelectorAll(".chips[data-for]").forEach(group => {
@@ -178,8 +231,8 @@
     const more = form.querySelector(".more");
     const countActive = () => {
       if (!toggle || !more) return;
-      const n = [...more.querySelectorAll("input, select")]
-        .filter(el => !el.hidden && el.name && el.value).length;
+      const els = [...more.querySelectorAll("input, select")].filter(el => !el.hidden && el.name && el.value);
+      const n = els.filter(el => el.name !== "max_price" || !form.elements.min_price.value).length;
       toggle.textContent = n ? `Filters · ${n}` : "Filters";
     };
     if (toggle) toggle.addEventListener("click", () => form.classList.add("sheet-open"));

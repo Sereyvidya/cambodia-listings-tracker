@@ -42,9 +42,14 @@
 
   <div class="more">
     <div class="sheet-head"><span>Filters</span><button type="button" class="icon-btn" data-close-sheet aria-label="Close">✕</button></div>
-    <div class="price-row">
-      <input class="field" type="number" name="min_price" placeholder="Min $" aria-label="Minimum price">
-      <input class="field" type="number" name="max_price" placeholder="Max $" aria-label="Maximum price">
+    <div class="price-range" role="group" aria-label="Price range">
+      <div class="pr-label"><span>Price</span><span class="pr-value">Any</span></div>
+      <div class="pr-track"><div class="pr-fill"></div>
+        <input type="range" class="pr-min" aria-label="Minimum price">
+        <input type="range" class="pr-max" aria-label="Maximum price">
+      </div>
+      <input type="hidden" name="min_price" value="">
+      <input type="hidden" name="max_price" value="">
     </div>
     <select class="field" name="location" aria-label="Location"><option value="">Any location</option></select>
     <select class="field" name="property_type" aria-label="Property type">
