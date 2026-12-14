@@ -100,8 +100,11 @@
       <div class="photo"><img src="{{ url_for('photo', filename=l.photo_paths[0]) }}" alt="" loading="lazy" decoding="async"></div>
     {% endif %}
     <div class="body">
+      {% set rate = ('${:,.2f}'.format(l.price_per_sqm) if l.price_per_sqm < 100 else '${:,.0f}'.format(l.price_per_sqm)) ~ '/m²' if l.price_per_sqm else '' %}
       {% if l.price_value %}
-        <div class="price">${{ '{:,.0f}'.format(l.price_value) }}{% if l.price_currency == 'KHR' %} <span class="note">(from riel, approx.)</span>{% endif %}</div>
+        <div class="price">{{ '≈ ' if l.price_basis == 'computed' }}${{ '{:,.0f}'.format(l.price_value) }}{% if l.price_currency == 'KHR' %} <span class="note">(from riel, approx.)</span>{% endif %}{% if rate %}<span class="rate">{{ rate }}{{ ' × plot size' if l.price_basis == 'computed' }}</span>{% endif %}</div>
+      {% elif rate %}
+        <div class="price">{{ rate }}<span class="rate">total not stated (no plot size)</span></div>
       {% else %}
         <div class="price unset">{{ l.price_raw or 'price not detected' }}</div>
       {% endif %}

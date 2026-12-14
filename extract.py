@@ -171,6 +171,103 @@ MAP_LINK_RE = re.compile(
 )
 
 
+# What directly follows a price when it is a RATE, not the asking price:
+# "$850/m²", "260$/m2", "3.8$/ម៉ែត្រការ៉េ", "$120 per sqm", "/ការ៉េ"
+# (square), "/ឞ2" (a common typo for m2), "/ហិចតា" (hectare), "/ខែ" (month).
+_RATE_LEAD = r"^\s*\+?\s*(?:\$|usd)?\s*\+?\s*(?:/|per\b|ក្នុង)\s*(?:1|១|មួយ)?\s*"
+PER_SQM_AFTER_RE = re.compile(_RATE_LEAD + r"(?:m²|m2|sqm|sq\.?\s*m|ម៉ែត្រ|ម2|ឞ2|ការ៉េ|m\b)", re.IGNORECASE)
+PER_HA_AFTER_RE = re.compile(_RATE_LEAD + r"(?:ha\b|hectare|ហិចតា)", re.IGNORECASE)
+PER_MONTH_AFTER_RE = re.compile(_RATE_LEAD + r"(?:month|ខែ|mo\b)", re.IGNORECASE)
+
+
+# Above this a "/m²" price is a typo for the total ("$200,000/m2" on a
+# 17x35m plot), so it is read as the total instead. Prime Phnom Penh land
+# tops out around $10k/m².
+MAX_RATE_PER_SQM = 20_000
+
+
+def size_sqm(size_text):
+    """'600 sqm' -> 600.0, '20x30m' -> 600.0, else None."""
+    if not size_text:
+        return None
+    m = re.match(r"([\d,]+(?:\.\d+)?) sqm$", size_text)
+    if m:
+        area = float(m.group(1).replace(",", ""))
+        return area if area >= 10 else None  # "1 sqm" is a unit, not a plot
+    m = re.match(r"(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)m$", size_text)
+    if m:
+        return float(m.group(1)) * float(m.group(2)) or None
+    return None
+
+
+def _usd_matches(text):
+    """Every USD amount in the text, tagged with what it is a price OF."""
+    out = []
+    for m in PRICE_USD_RE.finditer(text):
+        raw = m.group(0)
+        value = float((m.group(1) or m.group(2)).replace(",", ""))
+        if "k" in raw.lower():
+            value *= 1000
+        after = text[m.end():m.end() + 30]
+        if PER_SQM_AFTER_RE.search(after) and value <= MAX_RATE_PER_SQM:
+            kind = "per_sqm"
+        elif PER_HA_AFTER_RE.search(after):
+            kind, value = "per_sqm", value / 10_000
+        elif PER_MONTH_AFTER_RE.search(after):
+            kind = "per_month"
+        else:
+            kind = "plain"
+        out.append((kind, value, raw))
+    return out
+
+
+def extract_price_details(text, size_text=None):
+    """Like extract_price(), but knows about per-m² rates. Returns a dict:
+      price_value    the TOTAL in USD when known (what filters use), else None
+      price_currency 'USD' / 'KHR' / None
+      price_raw      the substring the main figure came from
+      price_per_sqm  the per-m² rate in USD when the post gives one
+      price_basis    'total'        -- the post states the total
+                     'computed'     -- per-m² rate x plot size (approximate)
+                     'per_sqm_only' -- a rate but no size, so no total
+                     None           -- no price found
+    """
+    found = _usd_matches(text)
+    if not found:
+        value, currency, raw = extract_price(text)  # riel fallback, as before
+        return {"price_value": value, "price_currency": currency, "price_raw": raw,
+                "price_per_sqm": None, "price_basis": "total" if value is not None else None}
+
+    rates = [v for k, v, _ in found if k == "per_sqm"]
+    if rates and found[0][0] != "per_sqm":
+        # A figure before the rate that can't be the total -- monthly
+        # income ("$4,000+/month ... $380/m²") or a number too small to
+        # be rate x any plot -- gives way to the rate.
+        k0, v0, _ = found[0]
+        if k0 == "per_month" or v0 < rates[0] * 20:
+            found = found[[k for k, _, _ in found].index("per_sqm"):]
+    kind, value, raw = found[0]
+    if kind != "per_sqm":
+        # Normal case: the first amount is the asking price (or monthly rent).
+        return {"price_value": value, "price_currency": "USD", "price_raw": raw,
+                "price_per_sqm": rates[0] if rates else None, "price_basis": "total"}
+
+    rate = value
+    # Many posts give the rate first and the total later ("$850/m² ...
+    # total $510,000"): take the first later plain amount that is clearly
+    # a total rather than another small figure.
+    for k, v, _ in found[1:]:
+        if k == "plain" and v >= rate * 20:
+            return {"price_value": v, "price_currency": "USD", "price_raw": raw,
+                    "price_per_sqm": rate, "price_basis": "total"}
+    area = size_sqm(size_text)
+    if area:
+        return {"price_value": round(rate * area, 2), "price_currency": "USD", "price_raw": raw,
+                "price_per_sqm": rate, "price_basis": "computed"}
+    return {"price_value": None, "price_currency": "USD", "price_raw": raw,
+            "price_per_sqm": rate, "price_basis": "per_sqm_only"}
+
+
 def extract_price(text):
     """Returns (value_in_usd_or_None, currency_or_None, raw_matched_substring)."""
     m = PRICE_USD_RE.search(text)
@@ -282,8 +379,10 @@ def extract_size(text):
     """Returns a normalized size string like '120 sqm' or '5x20m', or
     None. Covers the two common phrasings: a floor-area figure (condos,
     apartments, houses) and plot dimensions (land)."""
-    m = SIZE_SQM_RE.search(text)
-    if m:
+    for m in SIZE_SQM_RE.finditer(text):
+        # skip the unit of a rate ("$80/1m2", "$850/m²"): not a plot size
+        if text[max(0, m.start() - 2):m.start()].rstrip().endswith("/"):
+            continue
         return f"{m.group(1)} sqm"
     m = SIZE_DIMENSIONS_RE.search(text)
     if m:
@@ -341,22 +440,21 @@ def parse_message(text):
     into a listing row. Always returns something, even for messages that
     aren't really listings -- the caller decides whether to keep it
     (see listener.py's should_keep filter)."""
-    price_value, price_currency, price_raw = extract_price(text)
+    size_text = extract_size(text)
+    price = extract_price_details(text, size_text)
+    price_value = price["price_value"]
     khan = extract_khan(text)
     sangkat = extract_sangkat(text)
     location = extract_location(text)
     property_type = extract_property_type(text)
     bedrooms = extract_bedrooms(text)
-    size_text = extract_size(text)
     listing_kind = extract_listing_kind(text)
     contact = extract_contact(text)
     source_maps_link = extract_map_link(text)
     dedup_hash = make_dedup_hash(price_value, location, property_type, text)
 
     return {
-        "price_value": price_value,
-        "price_currency": price_currency,
-        "price_raw": price_raw,
+        **price,
         "location": location,
         "khan": khan,
         "sangkat": sangkat,
@@ -378,7 +476,7 @@ def looks_like_listing(text, parsed):
     'available now')."""
     if not text or len(text.strip()) < 10:
         return False
-    if parsed["price_value"] is not None:
+    if parsed["price_value"] is not None or parsed.get("price_per_sqm") is not None:
         return True
     if parsed["property_type"] and parsed["location"]:
         return True

@@ -21,11 +21,18 @@
   LT.cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   LT.catColor = cat => LT.cssVar("--pin-" + cat);
 
+  const usd = v => "$" + Number(v).toLocaleString(undefined, { maximumFractionDigits: v < 100 ? 2 : 0 });
+  // Total first; the per-m² rate underneath when the post gave one.
+  // 'computed' totals are rate x plot size, so they're marked "≈".
   LT.priceHTML = function (l) {
+    const rate = l.price_per_sqm ? `${usd(l.price_per_sqm)}/m²` : "";
     if (l.price_value) {
-      return `<div class="price">$${Number(l.price_value).toLocaleString()}` +
-        (l.price_currency === "KHR" ? ' <span class="note">(from riel, approx.)</span>' : "") + "</div>";
+      const approx = l.price_basis === "computed";
+      return `<div class="price">${approx ? "≈ " : ""}${usd(l.price_value)}` +
+        (l.price_currency === "KHR" ? ' <span class="note">(from riel, approx.)</span>' : "") +
+        (rate ? `<span class="rate">${rate}${approx ? " × plot size" : ""}</span>` : "") + "</div>";
     }
+    if (rate) return `<div class="price">${rate}<span class="rate">total not stated (no plot size)</span></div>`;
     return `<div class="price unset">${l.price_raw ? esc(l.price_raw) : "price not detected"}</div>`;
   };
 

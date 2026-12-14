@@ -113,6 +113,8 @@ _MIGRATED_COLUMNS = {
     "date_unknown": "INTEGER NOT NULL DEFAULT 0",
     "khan": "TEXT",
     "sangkat": "TEXT",
+    "price_per_sqm": "REAL",   # USD per m² when the post quotes a rate
+    "price_basis": "TEXT",     # 'total' | 'computed' (rate x size) | 'per_sqm_only'
 }
 
 
@@ -147,16 +149,16 @@ def insert_listing(conn, listing: dict):
             posted_at, fetched_at, raw_text, price_value, price_currency,
             price_raw, location, khan, sangkat, property_type, bedrooms, size_text,
             listing_kind, contact, posted_by, photo_paths, dedup_hash,
-            source_maps_link
+            source_maps_link, price_per_sqm, price_basis
         ) VALUES (
             :source_type, :source_name, :message_id, :message_link,
             :posted_at, :fetched_at, :raw_text, :price_value, :price_currency,
             :price_raw, :location, :khan, :sangkat, :property_type, :bedrooms, :size_text,
             :listing_kind, :contact, :posted_by, :photo_paths, :dedup_hash,
-            :source_maps_link
+            :source_maps_link, :price_per_sqm, :price_basis
         )
         """,
-        {**listing, "photo_paths": photo_paths},
+        {"price_per_sqm": None, "price_basis": None, **listing, "photo_paths": photo_paths},
     )
 
 

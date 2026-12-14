@@ -230,6 +230,7 @@ select.field:hover { border-color: var(--line-strong); }
 .price { font-size: var(--fs-lg); font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; overflow-wrap: anywhere; }
 .price.unset { font-size: var(--fs-md); font-weight: 600; color: var(--muted); }
 .price .note { font-size: var(--fs-xs); font-weight: 500; color: var(--muted); letter-spacing: 0; }
+.price .rate { display: block; margin-top: 2px; font-size: var(--fs-xs); font-weight: 600; color: var(--ink-2); letter-spacing: 0; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .tag {
   font-size: var(--fs-xs); font-weight: 600; line-height: 1;
