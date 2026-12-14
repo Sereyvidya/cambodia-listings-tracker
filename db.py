@@ -188,7 +188,10 @@ def query_listings(
     if location:
         clauses.append("location LIKE :location")
         params["location"] = f"%{location}%"
-    if property_type:
+    if property_type == "not_land":
+        # Same split the map colors by: no type counts as land.
+        clauses.append("property_type IS NOT NULL AND property_type != 'land'")
+    elif property_type:
         clauses.append("property_type = :property_type")
         params["property_type"] = property_type
     if listing_kind:

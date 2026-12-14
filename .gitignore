@@ -16,3 +16,5 @@ __pycache__/
 
 # Claude Code session tooling artifact, not part of the project.
 /.claude/scheduled_tasks.lock
+config.yaml.*
+/listings_old_*.db

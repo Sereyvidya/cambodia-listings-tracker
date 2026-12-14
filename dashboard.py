@@ -19,6 +19,8 @@ import db
 
 app = Flask(__name__)
 PHOTOS_DIR = Path(__file__).parent / "photos"
+# Shared CSS/JS for both the local dashboard and the published site.
+ASSETS_DIR = Path(__file__).parent / "docs" / "assets"
 
 
 @app.route("/")
@@ -113,6 +115,11 @@ def hide(listing_id):
     with db.get_conn() as conn:
         conn.execute("UPDATE listings SET hidden = 1 WHERE id = ?", (listing_id,))
     return redirect(request.referrer or url_for("index"))
+
+
+@app.route("/assets/<path:filename>")
+def assets(filename):
+    return send_from_directory(ASSETS_DIR, filename)
 
 
 @app.route("/photos/<path:filename>")

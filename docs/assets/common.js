@@ -1,0 +1,220 @@
+/* Shared helpers for the list and map pages (published site + local dashboard). */
+(function () {
+  const LT = (window.LT = {});
+
+  LT.esc = function (s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, c =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  };
+  const esc = LT.esc;
+
+  LT.isLand = l => !l.property_type || l.property_type === "land";
+
+  // Pin category, same priority as the original map:
+  // date unknown > not land > real link > approximate.
+  LT.pinCat = function (l) {
+    if (l.date_unknown) return "unknown";
+    if (!LT.isLand(l)) return "other";
+    return l.pin_tier === "real_link" ? "exact" : "approx";
+  };
+
+  LT.cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  LT.catColor = cat => LT.cssVar("--pin-" + cat);
+
+  LT.priceHTML = function (l) {
+    if (l.price_value) {
+      return `<div class="price">$${Number(l.price_value).toLocaleString()}` +
+        (l.price_currency === "KHR" ? ' <span class="note">(from riel, approx.)</span>' : "") + "</div>";
+    }
+    return `<div class="price unset">${l.price_raw ? esc(l.price_raw) : "price not detected"}</div>`;
+  };
+
+  LT.tagsHTML = function (l) {
+    const t = [];
+    if (l.listing_kind) t.push(`<span class="tag">${esc(l.listing_kind)}</span>`);
+    if (l.property_type) t.push(`<span class="tag${LT.isLand(l) ? "" : " other"}">${esc(l.property_type)}</span>`);
+    if (l.location) t.push(`<span class="tag">${esc(l.location)}</span>`);
+    if (l.bedrooms) t.push(`<span class="tag">${esc(l.bedrooms)} bed</span>`);
+    if (l.size_text) t.push(`<span class="tag">${esc(l.size_text)}</span>`);
+    if (l.pin_tier === "real_link") t.push('<span class="tag exact">&#10003; real map link</span>');
+    else if (l.pin_tier === "sangkat_khan")
+      t.push(`<span class="tag approx">${l.pin_basis === "site_coordinate" ? "~ approx. site coordinate" : "~ sangkat + khan"}</span>`);
+    if (l.date_unknown) t.push('<span class="tag unknown">date unknown</span>');
+    return `<div class="tags">${t.join("")}</div>`;
+  };
+
+  LT.linksHTML = function (l) {
+    const precise = l.pin_tier === "real_link";
+    return `<span class="links">` +
+      (l.maps_link ? `<a class="link-pill" href="${esc(l.maps_link)}" target="_blank" rel="noopener">${precise ? "map" : "approx. map"}</a>` : "") +
+      (l.message_link ? `<a class="link-pill primary" href="${esc(l.message_link)}" target="_blank" rel="noopener">open</a>` : "") +
+      `</span>`;
+  };
+
+  LT.dateText = l => l.date_unknown ? "date unknown" : (l.posted_at || l.fetched_at || "").slice(0, 10);
+
+  LT.photoHTML = function (l, base, cls) {
+    if (!l.photo_paths || !l.photo_paths.length) return "";
+    return `<div class="${cls}"><img src="${base}${esc(l.photo_paths[0])}" alt="" loading="lazy" decoding="async"></div>`;
+  };
+
+  // Full card for the list page.
+  LT.cardHTML = function (l, photoBase) {
+    const text = l.raw_text || "";
+    return `<article class="card">
+      ${LT.photoHTML(l, photoBase, "photo")}
+      <div class="body">
+        ${LT.priceHTML(l)}
+        ${LT.tagsHTML(l)}
+        <div class="text">${esc(text)}</div>
+        ${text.length > 220 ? '<button type="button" class="text-toggle">show more</button>' : ""}
+        <div class="meta">
+          <span class="src">${esc(l.source_name || "")} &middot; ${esc(LT.dateText(l))}${l.posted_by ? " &middot; " + esc(l.posted_by) : ""}</span>
+          ${LT.linksHTML(l)}
+        </div>
+        ${l.contact ? `<div class="contact">contact: ${esc(l.contact)}</div>` : ""}
+      </div>
+    </article>`;
+  };
+
+  // Compact row for the map's area panel.
+  LT.miniHTML = function (l, photoBase) {
+    return `<div class="mini">
+      ${l.photo_paths && l.photo_paths.length ? `<div class="thumb"><img src="${photoBase}${esc(l.photo_paths[0])}" alt="" loading="lazy" decoding="async"></div>` : "<div></div>"}
+      <div class="body">
+        ${LT.priceHTML(l)}
+        ${LT.tagsHTML(l)}
+        <div class="text">${esc(l.raw_text || "")}</div>
+        <div class="meta" style="padding-top:6px"><span class="src">${esc(l.source_name || "")} &middot; ${esc(LT.dateText(l))}</span>${LT.linksHTML(l)}</div>
+      </div>
+    </div>`;
+  };
+
+  LT.popupHTML = function (l, photoBase) {
+    const precise = l.pin_tier === "real_link";
+    const note = precise ? "" :
+      `<span class="tag approx">approximate &middot; ${l.pin_basis === "site_coordinate" ? "blurred coordinate from the listing site" : "sangkat-level"}</span>`;
+    return `<div class="popup-card">
+      ${LT.photoHTML(l, photoBase, "photo")}
+      ${LT.priceHTML(l)}
+      ${LT.tagsHTML(l)}
+      ${note && l.pin_basis === "site_coordinate" ? `<div class="tags">${note}</div>` : ""}
+      ${l.date_unknown ? '<div class="contact">the site only gives a bulk import date</div>' : ""}
+      <div class="text">${esc((l.raw_text || "").slice(0, 200))}</div>
+      <div class="links">${LT.linksHTML(l)}</div>
+    </div>`;
+  };
+
+  LT.formatUpdated = function (iso) {
+    const t = new Date(iso);
+    return "Updated " + t.toLocaleString(undefined,
+      { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  };
+
+  /* ---------- client-side filtering (published site) ---------- */
+  LT.populate = function (sel, values) {
+    [...new Set(values.filter(Boolean))].sort().forEach(v => {
+      const o = document.createElement("option");
+      o.value = v; o.textContent = v;
+      sel.appendChild(o);
+    });
+  };
+  LT.applyFilters = function (form, listings) {
+    const v = n => (form.elements[n] ? form.elements[n].value : "");
+    const minP = parseFloat(v("min_price")), maxP = parseFloat(v("max_price"));
+    const loc = v("location"), ptype = v("property_type"), kind = v("listing_kind");
+    const src = v("source_name"), tier = v("pin_tier"), q = v("q").trim().toLowerCase();
+    return listings.filter(l => {
+      if (!isNaN(minP) && !(l.price_value >= minP)) return false;
+      if (!isNaN(maxP) && !(l.price_value <= maxP)) return false;
+      if (loc && l.location !== loc) return false;
+      if (ptype === "not_land") { if (LT.isLand(l)) return false; }
+      else if (ptype && l.property_type !== ptype) return false;
+      if (kind && l.listing_kind !== kind) return false;
+      if (src && l.source_name !== src) return false;
+      if (tier && l.pin_tier !== tier) return false;
+      if (q && !(l.raw_text || "").toLowerCase().includes(q)) return false;
+      return true;
+    });
+  };
+
+  /* ---------- theme toggle ---------- */
+  function effectiveTheme() {
+    const set = document.documentElement.dataset.theme;
+    if (set) return set;
+    return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  LT.onThemeChange = null;
+  function paintToggle(btn) {
+    const dark = effectiveTheme() === "dark";
+    btn.textContent = dark ? "☀" : "☾";
+    btn.title = dark ? "Switch to light mode" : "Switch to dark mode";
+    btn.setAttribute("aria-label", btn.title);
+  }
+
+  /* ---------- filter form: chips + phone sheet ---------- */
+  LT.initFilters = function (form) {
+    const field = name => form.elements[name];
+
+    // Chips mirror a select: clicking sets it and submits.
+    form.querySelectorAll(".chips[data-for]").forEach(group => {
+      const sel = field(group.dataset.for);
+      const sync = () => group.querySelectorAll(".chip").forEach(c =>
+        c.classList.toggle("on", c.dataset.value === (sel ? sel.value : "")));
+      group.addEventListener("click", e => {
+        const chip = e.target.closest(".chip");
+        if (!chip || !sel) return;
+        sel.value = chip.dataset.value;
+        sync();
+        form.requestSubmit();
+      });
+      if (sel) sel.addEventListener("change", sync);
+      form.addEventListener("reset", () => setTimeout(sync, 0));
+      sync();
+    });
+
+    // Phone: advanced filters in a bottom sheet.
+    const toggle = form.querySelector(".more-toggle");
+    const more = form.querySelector(".more");
+    const countActive = () => {
+      if (!toggle || !more) return;
+      const n = [...more.querySelectorAll("input, select")]
+        .filter(el => !el.hidden && el.name && el.value).length;
+      toggle.textContent = n ? `Filters · ${n}` : "Filters";
+    };
+    if (toggle) toggle.addEventListener("click", () => form.classList.add("sheet-open"));
+    // Desktop: dropdowns apply as soon as they change. In the phone sheet
+    // they wait for "Apply".
+    if (more) more.querySelectorAll("select").forEach(sel => sel.addEventListener("change", () => {
+      if (!form.classList.contains("sheet-open")) form.requestSubmit();
+    }));
+    form.querySelectorAll("[data-close-sheet]").forEach(b =>
+      b.addEventListener("click", () => form.classList.remove("sheet-open")));
+    form.addEventListener("submit", () => { form.classList.remove("sheet-open"); countActive(); });
+    form.addEventListener("reset", () => setTimeout(countActive, 0));
+    form.addEventListener("click", e => { if (e.target === form) form.classList.remove("sheet-open"); });
+    countActive();
+  };
+
+  document.addEventListener("DOMContentLoaded", () => {
+    const btn = document.getElementById("theme-toggle");
+    if (btn) {
+      paintToggle(btn);
+      btn.addEventListener("click", () => {
+        const next = effectiveTheme() === "dark" ? "light" : "dark";
+        document.documentElement.dataset.theme = next;
+        try { localStorage.setItem("lt-theme", next); } catch (e) {}
+        paintToggle(btn);
+        if (LT.onThemeChange) LT.onThemeChange();
+      });
+    }
+    // "show more" on long post texts
+    document.addEventListener("click", e => {
+      const b = e.target.closest(".text-toggle");
+      if (!b) return;
+      const card = b.closest(".card");
+      card.classList.toggle("expanded");
+      b.textContent = card.classList.contains("expanded") ? "show less" : "show more";
+    });
+  });
+})();
