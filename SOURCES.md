@@ -166,6 +166,99 @@ posts with different prices); or the link only names a place (below). Posts
 with neither stay in the local dashboard ("no map pin") and are never
 published.
 
+## 2026-12-14 restart: new Telegram account, new channel list
+
+The old Telegram account was locked out, so collection moved to a new
+account (session `cambodia_listings_session2`) and **a new, clean
+`listings.db`**. The old database is kept locally as
+`listings_old_2026-12-14.db` (8,275 rows) and can be merged later if dad
+wants; run `reprocess_prices.py` after any merge.
+
+- **Channel list replaced** with dad's list of 60 (25 carried over, 35 new);
+  2026-12-15 dad added @VaVireakProperties and @MeanSambathProperties (62).
+- **Dropped** (not on the new list; their old rows stay in the old DB):
+  @Properties_Mall (gone from Telegram), @propnexcambodiarealestate, @onelandrealestate168, @Land_outskirts, @Land_Home168, @Land_investment_Good.
+- **Websites not yet re-scraped into the new DB** (APS, Pointer, IPS). IPS is
+  the big one (1,939 rows, mostly "date unknown"); suggested plan: add it
+  back with a way to hide date-unknown pins.
+- Pull depth: started at 7 days, then 30, then 180 (2026-12-14/15).
+- **Per-m² price fix (2026-12-14):** rates ("$850/m²", "/ម៉ែត្រ", "/ហិចតា")
+  are stored in `price_per_sqm`; the total is the stated total, or rate x
+  plot size (`price_basis = computed`, shown with "≈"), or none
+  (`per_sqm_only`). Rates over $20k/m² are treated as the total (typos).
+
+Per-channel snapshot (all rows collected so far, taken mid-way through the
+180-day pull, so later channels have only 30 days; land = land or no type):
+
+| Channel | Posts kept | Land | Real map link | Sangkat + khan | Pinned |
+|---|---|---|---|---|---|
+| @kimhong_kps_realestate | 71 | 94% | 90% | 0% | 13 |
+| @somtola007 | 298 | 82% | 31% | 0% | 11 |
+| @Honglyheng093 | 827 | 3% | 0% | 0% | 0 |
+| @ADVANCEDPropertySale | 834 | 15% | 0% | 4% | 6 |
+| @AsiaRealEstateCambodia | 3151 | 6% | 0% | 20% | 107 |
+| @Sakhom | 116 | 53% | 28% | 1% | 2 |
+| @MPlusRealestate | 160 | 69% | 4% | 9% | 4 |
+| @Land_South_City | 294 | 84% | 7% | 0% | 3 |
+| @c21goldenrealty | 11348 | 11% | 0% | 4% | 63 |
+| @infophnompenhland | 145 | 97% | 39% | 55% | 13 |
+| @Sensoklandpricecenter | 129 | 91% | 33% | 24% | 9 |
+| @kproperty999 | 72 | 31% | 0% | 17% | 1 |
+| @leng_enghuo99 | 224 | 88% | 17% | 66% | 30 |
+| @viniyuk | 314 | 38% | 0% | 46% | 21 |
+| @KAT_APPRAISAL | 1242 | 4% | 0% | 2% | 6 |
+| @century21diamond | 821 | 31% | 0% | 0% | 0 |
+| @amatakproperty | 224 | 47% | 2% | 6% | 3 |
+| @kanalmao168 | 86 | 76% | 48% | 5% | 2 |
+| @povbunthea | 57 | 58% | 12% | 0% | 0 |
+| @chailinsearrealty | 81 | 53% | 10% | 4% | 1 |
+| @cityrealtys | 225 | 91% | 0% | 74% | 45 |
+| @ARCKhanResseykeo | 770 | 2% | 0% | 64% | 104 |
+| @topgradeproperty | 128 | 75% | 0% | 16% | 7 |
+| @IPSCambodia | 313 | 12% | 0% | 5% | 7 |
+| @LANDS_MALL | 94 | 88% | 33% | 23% | 11 |
+| @hotsales061702070 | 268 | 91% | 21% | 56% | 39 |
+| @poekhachrealestate | 839 | 95% | 37% | 3% | 49 |
+| @landforsell789 | 31 | 87% | 48% | 0% | 3 |
+| @sokhunKAT | 166 | 36% | 7% | 0% | 2 |
+| @diamond_property | 333 | 99% | 9% | 87% | 41 |
+| @KoytryPropNexKH | 26 | 65% | 54% | 0% | 2 |
+| @SengHeng_Property | 108 | 65% | 18% | 0% | 2 |
+| @DreamPropertySolution | 51 | 88% | 10% | 16% | 0 |
+| @basacrealtycoltd | 206 | 29% | 3% | 9% | 3 |
+| @sokthon2023 | 152 | 93% | 84% | 45% | 16 |
+| @sokthon2024 | 142 | 93% | 87% | 45% | 19 |
+| @tt68officials | 5 | 100% | 0% | 0% | 0 |
+| @dealcorecambodia | 84 | 99% | 69% | 2% | 0 |
+| @hoklay089726372 | 25 | 80% | 40% | 16% | 7 |
+| @pointerproperty | 13 | 77% | 15% | 0% | 0 |
+| @a68info | 26 | 100% | 4% | 58% | 5 |
+| @SevenDaysRealEstate | 33 | 94% | 36% | 24% | 0 |
+| @LR_Kampot_Kep_Property | 0 | – | – | – | 0 |
+| @EsaromRealEstate | 48 | 96% | 0% | 0% | 0 |
+| @landandhousehotsales | 30 | 87% | 43% | 23% | 0 |
+| @changpengleng | 2 | 50% | 0% | 0% | 0 |
+| @Land_west_city | 6 | 83% | 17% | 17% | 0 |
+| @gdrealty | 143 | 16% | 0% | 2% | 0 |
+| @Percentage_Realty | 14 | 64% | 7% | 0% | 0 |
+| @CB_Mperialrealty | 909 | 3% | 0% | 1% | 0 |
+| @LGS_REALESTATE | 2717 | 6% | 0% | 0% | 0 |
+| @Dara_channel22 | 383 | 25% | 4% | 14% | 9 |
+| @Ramborealestate | 65 | 20% | 6% | 11% | 10 |
+| @KEYRealEstatenetwork | 22 | 14% | 0% | 32% | 7 |
+| @Apexcapital888_realestate | 16 | 6% | 0% | 0% | 0 |
+| @heinvestment | 2 | 0% | 0% | 0% | 0 |
+| @nvcityrealestate2022 | 20 | 5% | 0% | 0% | 0 |
+| @Thecapitalrealestate | 159 | 13% | 0% | 8% | 13 |
+| @sovannlandexpert | 22 | 5% | 0% | 5% | 1 |
+| @darapich168 | 210 | 50% | 10% | 12% | 38 |
+| @VaVireakProperties | 0 | – | – | – | 0 |
+| @MeanSambathProperties | 0 | – | – | – | 0 |
+
+Channels with ~0 pins post without a map link or a full sangkat + khan, so
+the pin rules leave them off the map; that is expected, not an error.
+Language: almost all channels post in Khmer, a few add English.
+
 ### Map-link resolution (a bug we found and fixed)
 Real map links (`maps.app.goo.gl/...`) are followed to get coordinates.
 Until 2026-10-02 `sync.py` marked a link "resolved" even when the lookup
