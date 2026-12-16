@@ -28,7 +28,8 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from telethon import TelegramClient, events
+from telethon import TelegramClient, events, functions
+from telethon.tl.types import PeerChat
 
 import db
 import extract
@@ -53,7 +54,11 @@ async def _sender_display_name(message):
     return name or None
 
 
-async def store_message(conn, cfg, group_label, message):
+async def store_message(conn, cfg, group_label, message, migrated=False):
+    """migrated=True: the message is from the basic group this supergroup was
+    upgraded from. Its ids restart at 1, so it's stored under a negative id,
+    and it has no t.me link of its own, so it links to the group instead."""
+    msg_id = -message.id if migrated else message.id
     text = message.message or ""
     parsed = extract.parse_message(text)
     if not extract.looks_like_listing(text, parsed):
@@ -62,7 +67,7 @@ async def store_message(conn, cfg, group_label, message):
     photo_paths = []
     if cfg["settings"].get("download_photos") and message.photo:
         PHOTOS_DIR.mkdir(exist_ok=True)
-        dest = PHOTOS_DIR / f"{group_label}_{message.id}.jpg"
+        dest = PHOTOS_DIR / f"{group_label}_{'m' if migrated else ''}{message.id}.jpg"
         try:
             await message.download_media(file=str(dest))
             photo_paths.append(dest.name)  # dashboard.py serves these from /photos/<name>
@@ -70,13 +75,18 @@ async def store_message(conn, cfg, group_label, message):
             print(f"  (photo download failed for {group_label}/{message.id}: {e})")
 
     posted_at = message.date.astimezone(timezone.utc).isoformat() if message.date else None
-    link = f"https://t.me/{group_label}/{message.id}" if not group_label.startswith("+") else None
+    if group_label.startswith("+"):
+        link = None
+    elif migrated:
+        link = f"https://t.me/{group_label}"
+    else:
+        link = f"https://t.me/{group_label}/{message.id}"
     posted_by = await _sender_display_name(message)
 
     listing = {
         "source_type": "telegram",
         "source_name": group_label,
-        "message_id": message.id,
+        "message_id": msg_id,
         "message_link": link,
         "posted_at": posted_at,
         "fetched_at": datetime.now(timezone.utc).isoformat(),
@@ -116,6 +126,19 @@ async def backfill(client, cfg):
                     if message.message:
                         if await store_message(conn, cfg, group, message):
                             kept += 1
+                # A group upgraded to a supergroup keeps its older posts in the
+                # original basic group; Telegram apps show both as one chat.
+                if getattr(entity, "megagroup", False):
+                    full = await client(functions.channels.GetFullChannelRequest(entity))
+                    old_id = full.full_chat.migrated_from_chat_id
+                    if old_id:
+                        async for message in client.iter_messages(PeerChat(old_id)):
+                            if message.date and message.date < since:
+                                break
+                            seen += 1
+                            if message.message:
+                                if await store_message(conn, cfg, group, message, migrated=True):
+                                    kept += 1
                 print(f"  scanned {seen} messages, kept {kept} as listing candidates")
                 db.mark_backfilled(conn, group)
                 conn.commit()
