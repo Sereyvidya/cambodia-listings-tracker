@@ -49,7 +49,7 @@ def publish_photo(src, dest):
 def export():
     db.init_db()
     with db.get_conn() as conn:
-        rows = db.query_listings(conn, has_pin="yes", limit=5000)
+        rows = db.query_listings(conn, has_pin="yes", limit=50000)
 
     DOCS_PHOTOS_DIR.mkdir(parents=True, exist_ok=True)
     listings = []
