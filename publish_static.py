@@ -16,6 +16,7 @@ Then commit and push docs/ to publish the update -- see README.md's
 
 import json
 import shutil
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -25,6 +26,24 @@ ROOT = Path(__file__).parent
 PHOTOS_DIR = ROOT / "photos"
 DOCS_DIR = ROOT / "docs"
 DOCS_PHOTOS_DIR = DOCS_DIR / "photos"
+
+# GitHub Pages caps a site at 1 GB, so the published copies are shrunk.
+# The originals in photos/ are left untouched.
+PHOTO_MAX_PX = 720
+PHOTO_QUALITY = 70
+
+
+def publish_photo(src, dest):
+    """Copy src to dest shrunk to PHOTO_MAX_PX (longest side); skip if already done."""
+    if dest.exists() and dest.stat().st_mtime >= src.stat().st_mtime:
+        return
+    result = subprocess.run(
+        ["sips", "-Z", str(PHOTO_MAX_PX), "-s", "formatOptions", str(PHOTO_QUALITY),
+         str(src), "--out", str(dest)],
+        capture_output=True,
+    )
+    if result.returncode != 0:  # sips unavailable or failed: fall back to a plain copy
+        shutil.copy2(src, dest)
 
 
 def export():
@@ -42,7 +61,7 @@ def export():
         for name in photo_paths:
             src = PHOTOS_DIR / name
             if src.exists():
-                shutil.copy2(src, DOCS_PHOTOS_DIR / name)
+                publish_photo(src, DOCS_PHOTOS_DIR / name)
                 copied.append(name)
         d["photo_paths"] = copied
         # The published site should link to whichever is the right link
