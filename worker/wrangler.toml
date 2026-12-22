@@ -1,0 +1,18 @@
+name = "listings-hide-service"
+main = "src/index.js"
+compatibility_date = "2026-05-01"
+workers_dev = true
+preview_urls = false
+
+[vars]
+# The published site; other sites' browsers can't call this service.
+ALLOWED_ORIGINS = "https://sereyvidya.github.io,http://localhost:5001"
+
+# Created with: npx wrangler kv namespace create HIDES  (paste the id it prints)
+[[kv_namespaces]]
+binding = "HIDES"
+id = "64425a27a0724419a25dfbe93e9ff305"
+
+# The passcode is a secret, never in this file:
+#   npx wrangler secret put PASSCODE
+# For local testing, put PASSCODE=... in worker/.dev.vars (gitignored).

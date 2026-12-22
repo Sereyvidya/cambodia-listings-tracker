@@ -99,13 +99,16 @@ async def store_message(conn, cfg, group_label, message, migrated=False):
     return True
 
 
-async def backfill(client, cfg):
+async def backfill(client, cfg, only=None, days_override=None):
     ongoing_days = cfg["settings"].get("backfill_days", 14)
+    if days_override is not None:
+        ongoing_days = days_override
     first_time_days = cfg["settings"].get("first_time_backfill_days", ongoing_days)
     failed = []
+    groups = [g for g in cfg["groups"] if not only or g.lower() in only]
 
     with db.get_conn() as conn:
-        for group in cfg["groups"]:
+        for group in groups:
             seen_before = db.has_backfilled_before(conn, group)
             days = ongoing_days if seen_before else first_time_days
             since = datetime.now(timezone.utc) - timedelta(days=days)
@@ -173,16 +176,30 @@ async def main():
     cfg = load_config()
     db.init_db()
 
-    modes = set(sys.argv[1:]) or {"backfill", "listen"}
-    if not modes & {"backfill", "listen"}:
-        sys.exit("Usage: python listener.py [backfill] [listen]")
+    # Options (used by the scheduled updates in scheduled/):
+    #   --only a,b   only these channels (names as in config.yaml)
+    #   --days N     look back N days for already-pulled channels
+    #                (overrides settings.backfill_days)
+    args = sys.argv[1:]
+    only, days_override = None, None
+    if "--only" in args:
+        i = args.index("--only")
+        only = {g.strip().lower() for g in args[i + 1].split(",") if g.strip()}
+        del args[i:i + 2]
+    if "--days" in args:
+        i = args.index("--days")
+        days_override = float(args[i + 1])
+        del args[i:i + 2]
+    modes = set(args) or {"backfill", "listen"}
+    if not modes & {"backfill", "listen"} or modes - {"backfill", "listen"}:
+        sys.exit("Usage: python listener.py [backfill] [listen] [--only a,b] [--days N]")
 
     tg = cfg["telegram"]
     client = TelegramClient(tg["session_name"], tg["api_id"], tg["api_hash"])
     await client.start(phone=tg["phone"])
 
     if "backfill" in modes:
-        await backfill(client, cfg)
+        await backfill(client, cfg, only=only, days_override=days_override)
     if "listen" in modes:
         await listen(client, cfg)
 

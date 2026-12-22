@@ -18,3 +18,9 @@ __pycache__/
 /.claude/scheduled_tasks.lock
 config.yaml.*
 /listings_old_*.db
+public_site/
+/area_cache.db
+/logs/
+/worker/node_modules/
+/worker/.wrangler/
+/worker/.dev.vars

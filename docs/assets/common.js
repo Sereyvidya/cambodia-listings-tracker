@@ -68,7 +68,7 @@
   // Full card for the list page.
   LT.cardHTML = function (l, photoBase) {
     const text = l.raw_text || "";
-    return `<article class="card">
+    return `<article class="card" data-id="${l.id}">
       ${LT.photoHTML(l, photoBase, "photo")}
       <div class="body">
         ${LT.priceHTML(l)}

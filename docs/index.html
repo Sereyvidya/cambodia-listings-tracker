@@ -20,6 +20,7 @@
   </div>
   <div class="stamp"><strong class="js-updated"></strong><span class="js-count"></span></div>
   <div class="spacer"></div>
+  <button type="button" class="link-pill" id="select-toggle" hidden>Select</button>
   <nav class="seg" aria-label="View"><a class="on" href="index.html" aria-current="page">List</a><a href="map.html">Map</a></nav>
   <button type="button" class="icon-btn" id="theme-toggle"></button>
 </header>
@@ -82,7 +83,29 @@
   </div>
 </main>
 
+<div class="select-bar" id="select-bar" hidden>
+  <span class="js-sel-count">Tap listings to select them</span>
+  <span class="spacer"></span>
+  <button type="button" class="btn ghost" id="sel-cancel">Cancel</button>
+  <button type="button" class="btn danger" id="sel-hide" disabled>Hide</button>
+</div>
+<div class="toast" id="toast" hidden><span class="toast-text"></span><button type="button" class="toast-undo">Undo</button></div>
+
+<dialog class="sign-in" id="sign-in">
+  <form method="dialog">
+    <h2>Sign in to hide listings</h2>
+    <p>Hidden listings disappear from the list and the map for everyone.</p>
+    <input class="field" type="password" name="passcode" placeholder="Passcode" autocomplete="current-password" required>
+    <p class="err" hidden>That passcode isn't right.</p>
+    <div class="actions">
+      <button type="button" class="btn ghost" value="cancel" data-cancel>Cancel</button>
+      <button type="submit" class="btn">Sign in</button>
+    </div>
+  </form>
+</dialog>
+
 <script src="assets/common.js"></script>
+<script src="assets/hide.js"></script>
 <script>
   const PAGE = 60;
   const form = document.getElementById("filters");
@@ -117,13 +140,109 @@
   fetch("meta.json?" + Date.now()).then(r => r.json())
     .then(m => setText(".js-updated", LT.formatUpdated(m.updated_at))).catch(() => {});
 
-  fetch("listings.json").then(r => r.json()).then(data => {
+  fetch("listings.json").then(r => r.json()).then(LT.Hide.filter).then(data => {
     listings = data;
+    listings.forEach((l, i) => { l._i = i; });
     LT.populate(form.elements.location, listings.map(l => l.location));
     LT.populate(form.elements.property_type, listings.map(l => l.property_type));
     LT.populate(form.elements.source_name, listings.map(l => l.source_name));
     render();
   });
+
+  /* ---------- select and hide ---------- */
+  (function () {
+    if (!LT.Hide.enabled) return;
+    const toggle = document.getElementById("select-toggle");
+    const bar = document.getElementById("select-bar");
+    const hideBtn = document.getElementById("sel-hide");
+    const dialog = document.getElementById("sign-in");
+    const toast = document.getElementById("toast");
+    const selected = new Set();
+    let toastTimer = null;
+    toggle.hidden = false;
+
+    function paint() {
+      grid.querySelectorAll(".card").forEach(c => c.classList.toggle("selected", selected.has(+c.dataset.id)));
+      bar.querySelector(".js-sel-count").textContent =
+        selected.size ? `${selected.size} selected` : "Tap listings to select them";
+      hideBtn.disabled = !selected.size;
+      hideBtn.textContent = selected.size ? `Hide ${selected.size}` : "Hide";
+    }
+    function setMode(on) {
+      document.body.classList.toggle("selecting", on);
+      bar.hidden = !on;
+      toggle.textContent = on ? "Done" : "Select";
+      if (!on) selected.clear();
+      paint();
+    }
+    function signIn() {
+      return new Promise(resolve => {
+        const f = dialog.querySelector("form"), err = dialog.querySelector(".err");
+        err.hidden = true; f.reset();
+        dialog.showModal();
+        f.onsubmit = async e => {
+          e.preventDefault();
+          const ok = await LT.Hide.check(f.elements.passcode.value).catch(() => false);
+          if (ok) { dialog.close(); resolve(true); } else err.hidden = false;
+        };
+        dialog.querySelector("[data-cancel]").onclick = () => { dialog.close(); resolve(false); };
+        dialog.oncancel = () => resolve(false);
+      });
+    }
+    function showToast(text, undo) {
+      toast.querySelector(".toast-text").textContent = text;
+      const u = toast.querySelector(".toast-undo");
+      u.hidden = !undo; u.onclick = () => { toast.hidden = true; undo(); };
+      toast.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { toast.hidden = true; }, 8000);
+    }
+
+    toggle.addEventListener("click", async () => {
+      if (document.body.classList.contains("selecting")) return setMode(false);
+      if (!LT.Hide.passcode() && !(await signIn())) return;
+      setMode(true);
+    });
+    document.getElementById("sel-cancel").addEventListener("click", () => setMode(false));
+
+    // In select mode a tap selects the card instead of opening its links.
+    grid.addEventListener("click", e => {
+      if (!document.body.classList.contains("selecting")) return;
+      const card = e.target.closest(".card");
+      if (!card) return;
+      e.preventDefault();
+      const id = +card.dataset.id;
+      selected.has(id) ? selected.delete(id) : selected.add(id);
+      paint();
+    }, true);
+
+    hideBtn.addEventListener("click", async () => {
+      const ids = [...selected];
+      const removed = listings.filter(l => selected.has(l.id));
+      hideBtn.disabled = true;
+      try {
+        await LT.Hide.set(ids, true);
+      } catch (e) {
+        showToast(e.message);
+        if (!LT.Hide.passcode()) setMode(false); else paint();
+        return;
+      }
+      listings = listings.filter(l => !selected.has(l.id));
+      setMode(false);
+      render();
+      showToast(`Hid ${ids.length} listing${ids.length === 1 ? "" : "s"}`, async () => {
+        try {
+          await LT.Hide.set(ids, false);
+          listings = listings.concat(removed).sort((a, b) => a._i - b._i);
+          render();
+          showToast("Restored");
+        } catch (e) { showToast(e.message); }
+      });
+    });
+
+    // Newly shown cards keep their selected look.
+    new MutationObserver(paint).observe(grid, { childList: true });
+  })();
 </script>
 </body>
 </html>

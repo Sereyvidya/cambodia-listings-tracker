@@ -101,6 +101,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 <script src="assets/common.js"></script>
+<script src="assets/hide.js"></script>
 <script src="assets/map.js"></script>
 <script>
   const form = document.getElementById("filters");
@@ -123,7 +124,7 @@
   fetch("meta.json?" + Date.now()).then(r => r.json())
     .then(m => setText(".js-updated", LT.formatUpdated(m.updated_at))).catch(() => {});
 
-  fetch("listings.json").then(r => r.json()).then(data => {
+  fetch("listings.json").then(r => r.json()).then(LT.Hide.filter).then(data => {
     listings = data;
     LT.populate(form.elements.location, listings.map(l => l.location));
     LT.populate(form.elements.property_type, listings.map(l => l.property_type));
