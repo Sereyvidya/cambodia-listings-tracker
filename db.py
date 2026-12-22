@@ -261,7 +261,7 @@ def pin_basis(row):
 def distinct_values(conn, column):
     assert column in ("location", "property_type", "source_name", "listing_kind")
     rows = conn.execute(
-        f"SELECT DISTINCT {column} FROM listings WHERE {column} IS NOT NULL ORDER BY {column}"
+        f"SELECT DISTINCT {column} FROM listings WHERE {column} IS NOT NULL ORDER BY {column} COLLATE NOCASE"
     ).fetchall()
     return [r[0] for r in rows]
 

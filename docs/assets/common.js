@@ -120,7 +120,7 @@
 
   /* ---------- client-side filtering (published site) ---------- */
   LT.populate = function (sel, values) {
-    [...new Set(values.filter(Boolean))].sort().forEach(v => {
+    [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" })).forEach(v => {
       const o = document.createElement("option");
       o.value = v; o.textContent = v;
       sel.appendChild(o);
