@@ -211,10 +211,111 @@
     btn.setAttribute("aria-label", btn.title);
   }
 
+  /* ---------- styled dropdowns ---------- */
+  // Safari won't style a native <select> menu, so each select.field gets a
+  // button + list drawn by the page (same look everywhere, ~10 rows then a
+  // scroll bar). The real <select> stays in the form, hidden, and keeps the
+  // value, so filters and form submits work exactly as before.
+  const openDropdowns = new Set();
+  document.addEventListener("click", e => openDropdowns.forEach(d => { if (!d.wrap.contains(e.target)) d.close(); }));
+  LT.enhanceSelect = function (sel) {
+    if (sel.dataset.dd) return;
+    sel.dataset.dd = "1";
+    const wrap = document.createElement("div");
+    wrap.className = "dd";
+    sel.parentNode.insertBefore(wrap, sel);
+    wrap.appendChild(sel);
+    sel.tabIndex = -1;
+    sel.setAttribute("aria-hidden", "true");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "field dd-btn";
+    btn.setAttribute("aria-haspopup", "listbox");
+    btn.setAttribute("aria-expanded", "false");
+    const list = document.createElement("div");
+    list.className = "dd-list";
+    list.setAttribute("role", "listbox");
+    if (sel.getAttribute("aria-label")) list.setAttribute("aria-label", sel.getAttribute("aria-label"));
+    list.hidden = true;
+    wrap.append(btn, list);
+    let active = -1;
+
+    const label = () => {
+      const o = sel.options[sel.selectedIndex];
+      btn.textContent = o ? o.text : "";
+      btn.classList.toggle("set", !!sel.value);
+      btn.setAttribute("aria-label", (sel.getAttribute("aria-label") || "") + ": " + btn.textContent);
+    };
+    const setActive = i => {
+      const opts = list.children;
+      if (!opts.length) return;
+      active = Math.max(0, Math.min(opts.length - 1, i));
+      [...opts].forEach((o, j) => o.classList.toggle("active", j === active));
+      opts[active].scrollIntoView({ block: "nearest" });
+    };
+    const d = {
+      wrap,
+      close() {
+        list.hidden = true; wrap.classList.remove("open");
+        btn.setAttribute("aria-expanded", "false"); openDropdowns.delete(d);
+      },
+    };
+    function open() {
+      openDropdowns.forEach(o => o.close());
+      list.innerHTML = [...sel.options].map((o, i) =>
+        `<div role="option" class="dd-opt${i === sel.selectedIndex ? " on" : ""}" data-i="${i}" aria-selected="${i === sel.selectedIndex}">${esc(o.text)}</div>`).join("");
+      list.hidden = false; wrap.classList.add("open");
+      btn.setAttribute("aria-expanded", "true"); openDropdowns.add(d);
+      setActive(sel.selectedIndex);
+    }
+    function choose(i) {
+      d.close();
+      btn.focus();
+      if (i === sel.selectedIndex) return;
+      sel.selectedIndex = i;
+      label();
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    btn.addEventListener("click", () => (list.hidden ? open() : d.close()));
+    list.addEventListener("click", e => {
+      const o = e.target.closest(".dd-opt");
+      if (o) choose(+o.dataset.i);
+    });
+    list.addEventListener("mousemove", e => {
+      const o = e.target.closest(".dd-opt");
+      if (o && +o.dataset.i !== active) [...list.children].forEach((x, j) => x.classList.toggle("active", j === +o.dataset.i)), active = +o.dataset.i;
+    });
+    btn.addEventListener("keydown", e => {
+      const isOpen = !list.hidden;
+      if (!isOpen && ["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) { e.preventDefault(); open(); return; }
+      if (!isOpen) return;
+      if (e.key === "ArrowDown") { e.preventDefault(); setActive(active + 1); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); setActive(active - 1); }
+      else if (e.key === "Home") { e.preventDefault(); setActive(0); }
+      else if (e.key === "End") { e.preventDefault(); setActive(list.children.length - 1); }
+      else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(active); }
+      else if (e.key === "Escape" || e.key === "Tab") d.close();
+      else if (e.key.length === 1) {
+        // type a letter to jump to the next option starting with it
+        const k = e.key.toLowerCase(), opts = [...sel.options];
+        for (let n = 1; n <= opts.length; n++) {
+          const i = (active + n) % opts.length;
+          if (opts[i].text.toLowerCase().startsWith(k)) { setActive(i); break; }
+        }
+      }
+    });
+    sel.addEventListener("change", label);
+    sel._ddLabel = label;
+    new MutationObserver(label).observe(sel, { childList: true });
+    if (sel.form) sel.form.addEventListener("reset", () => setTimeout(label, 0));
+    label();
+  };
+
   /* ---------- filter form: chips + phone sheet ---------- */
   LT.initFilters = function (form) {
     const field = name => form.elements[name];
     LT.initPriceRange(form);
+    form.querySelectorAll("select.field").forEach(LT.enhanceSelect);
 
     // Chips mirror a select: clicking sets it and submits.
     form.querySelectorAll(".chips[data-for]").forEach(group => {
@@ -225,6 +326,7 @@
         const chip = e.target.closest(".chip");
         if (!chip || !sel) return;
         sel.value = chip.dataset.value;
+        if (sel._ddLabel) sel._ddLabel();
         sync();
         form.requestSubmit();
       });

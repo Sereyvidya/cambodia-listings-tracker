@@ -14,7 +14,9 @@ Then commit and push docs/ to publish the update -- see README.md's
 "Sharing a live link" section for the one-time GitHub Pages setup.
 """
 
+import hashlib
 import json
+import re
 import shutil
 import subprocess
 from datetime import datetime, timezone
@@ -46,6 +48,19 @@ def publish_photo(src, dest):
         shutil.copy2(src, dest)
 
 
+def stamp_assets():
+    """Add ?v=<content hash> to the pages' assets/*.js|css links, so browsers
+    (Safari especially) fetch a changed file instead of reusing an old copy."""
+    def version(m):
+        path = DOCS_DIR / "assets" / m.group(1)
+        if not path.exists():
+            return m.group(0)
+        return f"assets/{m.group(1)}?v={hashlib.sha1(path.read_bytes()).hexdigest()[:8]}"
+    for page in ("index.html", "map.html"):
+        f = DOCS_DIR / page
+        f.write_text(re.sub(r"assets/([\w.-]+\.(?:js|css))(?:\?v=\w+)?", version, f.read_text()))
+
+
 def export():
     db.init_db()
     with db.get_conn() as conn:
@@ -73,6 +88,7 @@ def export():
         listings.append(d)
 
     (DOCS_DIR / "listings.json").write_text(json.dumps(listings))
+    stamp_assets()
 
     # Remove photos left over from listings that no longer qualify (e.g.
     # excluded as a duplicate/reused map link since the last publish) --
