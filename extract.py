@@ -15,6 +15,8 @@ you see what actually comes through your groups.
 import re
 import hashlib
 
+from pp_sangkats import SANGKAT_NEEDLES, FORMER_KHANS
+
 # Approximate exchange rate for normalizing riel prices to USD.
 # Cambodia is heavily USD-dollarized so most real listings are already
 # quoted in USD; this only kicks in for the minority quoted in riel.
@@ -46,7 +48,12 @@ KHANS = {
     "ដង្កោ": "Dangkao",
     "ជ្រោយចង្វារ": "Chroy Changvar",
     "ច្បារអំពៅ": "Chbar Ampov",
-    "៧មករា": "7 Makara",
+    "៧មករា": "7 Makara", "7 makara": "7 Makara", "prampir makara": "7 Makara", "ប្រាំពីរមករា": "7 Makara",
+    "russey keo": "Russey Keo", "russei keo": "Russey Keo", "ruessei kaev": "Russey Keo",
+    "ពោធិ៍សែនជ័យ": "Por Sen Chey", "ពោធិសែនជ័យ": "Por Sen Chey", "pur senchey": "Por Sen Chey",
+    "កំបូល": "Kamboul", "kamboul": "Kamboul", "kambol": "Kamboul",
+    "ខណ្ឌបឹងកេងកង": "Boeng Keng Kang", "khan boeung keng kang": "Boeng Keng Kang",
+    "khan boeng keng kang": "Boeng Keng Kang", "khan bkk": "Boeng Keng Kang",
 }
 
 # Sangkats (communes) -- one administrative level more precise than a
@@ -329,10 +336,23 @@ def extract_khan(text):
 
 
 def extract_sangkat(text):
+    """The Phnom Penh sangkat a post names (see pp_sangkats.py). When it
+    names several, prefer one inside the khan it names."""
     lower = text.lower()
-    for needle, canonical in SANGKATS.items():
-        if needle in lower:
-            return canonical
+    hits = [(s, k) for needle, s, k in SANGKAT_NEEDLES if needle in lower]
+    if not hits:
+        return None
+    khan = extract_khan(text)
+    if khan is None:
+        return hits[0][0]
+    for s, k in hits:
+        if k == khan or khan in FORMER_KHANS.get(k, ()):
+            return s
+    # The name conflicts with the khan the post gives: often a landmark
+    # ("near Phsar Daeum Kor market"). Trust it only if written as a sangkat.
+    for needle, s, k in SANGKAT_NEEDLES:
+        if re.search(r"(?:សង្កាត់|sangkat)[\s\u200b:]*" + re.escape(needle), lower):
+            return s
     return None
 
 

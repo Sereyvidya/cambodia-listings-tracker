@@ -31,8 +31,8 @@ DOCS_PHOTOS_DIR = DOCS_DIR / "photos"
 
 # GitHub Pages caps a site at 1 GB, so the published copies are shrunk.
 # The originals in photos/ are left untouched.
-PHOTO_MAX_PX = 720
-PHOTO_QUALITY = 70
+PHOTO_MAX_PX = 540
+PHOTO_QUALITY = 55
 
 
 def publish_photo(src, dest):
