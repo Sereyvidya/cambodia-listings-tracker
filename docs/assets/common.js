@@ -33,7 +33,7 @@
         (rate ? `<span class="rate">${rate}${approx ? " × plot size" : ""}</span>` : "") + "</div>";
     }
     if (rate) return `<div class="price">${rate}<span class="rate">total not stated (no plot size)</span></div>`;
-    return `<div class="price unset">${l.price_raw ? esc(l.price_raw) : "price not detected"}</div>`;
+    return `<div class="price unset">${l.price_raw ? esc(l.price_raw) : "price not given"}</div>`;
   };
 
   LT.tagsHTML = function (l) {
