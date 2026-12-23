@@ -134,7 +134,8 @@ SALE_WORDS = ["for sale", "sale", "urgent sale", "selling", "លក់"]
 # could kick off a match that then finds a "$" or "usd" later in the
 # string, well before the regex ever reaches the real price.
 PRICE_USD_RE = re.compile(
-    r"(?:usd\s*\$?|\$)\s*([\d,]+(?:\.\d+)?)\s*k?\b|\b(\d[\d,]*(?:\.\d+)?)\s*k?\s*(?:usd|\$)",
+    r"(?:usd\s*\$?|\$)\s*(\d{1,3}(?:\.\d{3})+(?![\d.])|[\d,]+(?:\.\d+)?)\s*k?\b"
+    r"|\b(\d{1,3}(?:\.\d{3})+(?![\d.])|\d[\d,]*(?:\.\d+)?)\s*k?\s*(?:usd|\$|ដុល្លារ)",
     re.IGNORECASE,
 )
 # 5,000,000 riel | 5 million riel | ៛5,000,000
@@ -179,7 +180,7 @@ MAP_LINK_RE = re.compile(
 # "$850/m²", "260$/m2", "3.8$/ម៉ែត្រការ៉េ", "$120 per sqm", "/ការ៉េ"
 # (square), "/ឞ2" (a common typo for m2), "/ហិចតា" (hectare), "/ខែ" (month).
 _RATE_LEAD = r"^\s*\+?\s*(?:\$|usd)?\s*\+?\s*(?:/|per\b|ក្នុង)\s*(?:1|១|មួយ)?\s*"
-PER_SQM_AFTER_RE = re.compile(_RATE_LEAD + r"(?:m²|m2|sqm|sq\.?\s*m|ម៉ែត្រ|ម2|ម២|ឞ2|ការ៉េ|m\b)", re.IGNORECASE)
+PER_SQM_AFTER_RE = re.compile(_RATE_LEAD + r"(?:m²|m2|sqm|sq\.?\s*m|ម៉ែត្រ|មែត្រ|ម2|ម២|ឞ2|ការ៉េ|m\b)", re.IGNORECASE)
 PER_HA_AFTER_RE = re.compile(_RATE_LEAD + r"(?:ha\b|hectare|ហិចតា|ហិកតា)", re.IGNORECASE)
 PER_MONTH_AFTER_RE = re.compile(_RATE_LEAD + r"(?:month|ខែ|mo\b)", re.IGNORECASE)
 
@@ -204,12 +205,19 @@ def size_sqm(size_text):
     return None
 
 
+def _amount(num):
+    """'1,100,000' / '1.100.000' (dots as thousands) / '14.40' -> float."""
+    if re.fullmatch(r"\d{1,3}(?:\.\d{3})+", num):
+        num = num.replace(".", "")
+    return float(num.replace(",", ""))
+
+
 def _usd_matches(text):
     """Every USD amount in the text, tagged with what it is a price OF."""
     out = []
     for m in PRICE_USD_RE.finditer(text):
         raw = m.group(0)
-        value = float((m.group(1) or m.group(2)).replace(",", ""))
+        value = _amount(m.group(1) or m.group(2))
         if "k" in raw.lower():
             value *= 1000
         after = text[m.end():m.end() + 30]
@@ -225,7 +233,7 @@ def _usd_matches(text):
     return out
 
 
-def extract_price_details(text, size_text=None):
+def extract_price_details(text, size_text=None, listing_kind=None):
     """Like extract_price(), but knows about per-m² rates. Returns a dict:
       price_value    the TOTAL in USD when known (what filters use), else None
       price_currency 'USD' / 'KHR' / None
@@ -236,7 +244,14 @@ def extract_price_details(text, size_text=None):
                      'per_sqm_only' -- a rate but no size, so no total
                      None           -- no price found
     """
+    text = text.translate(KHMER_DIGITS)  # "១៤.៤០ ដុល្លារ/ការ៉េ" -> "14.40 ដុល្លារ/ការ៉េ"
     found = _usd_matches(text)
+    if listing_kind == "sale" and found:
+        # On a sale post a monthly figure is rental income, not the price.
+        found = [f for f in found if f[0] != "per_month"]
+        if not found:
+            return {"price_value": None, "price_currency": None, "price_raw": None,
+                    "price_per_sqm": None, "price_basis": None}
     if not found:
         value, currency, raw = extract_price(text)  # riel fallback, as before
         return {"price_value": value, "price_currency": currency, "price_raw": raw,
@@ -278,7 +293,7 @@ def extract_price(text):
     if m:
         raw = m.group(0)
         num = m.group(1) or m.group(2)
-        value = float(num.replace(",", ""))
+        value = _amount(num)
         if "k" in raw.lower():
             value *= 1000
         return value, "USD", raw
@@ -451,14 +466,14 @@ def parse_message(text):
     aren't really listings -- the caller decides whether to keep it
     (see listener.py's should_keep filter)."""
     size_text = extract_size(text)
-    price = extract_price_details(text, size_text)
+    listing_kind = extract_listing_kind(text)
+    price = extract_price_details(text, size_text, listing_kind)
     price_value = price["price_value"]
     khan = extract_khan(text)
     sangkat = extract_sangkat(text)
     location = extract_location(text)
     property_type = extract_property_type(text)
     bedrooms = extract_bedrooms(text)
-    listing_kind = extract_listing_kind(text)
     contact = extract_contact(text)
     source_maps_link = extract_map_link(text)
     dedup_hash = make_dedup_hash(price_value, location, property_type, text)
