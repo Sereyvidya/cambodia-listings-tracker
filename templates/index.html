@@ -106,7 +106,7 @@
       {% elif rate %}
         <div class="price">{{ rate }}<span class="rate">total not stated (no plot size)</span></div>
       {% else %}
-        <div class="price unset">{{ l.price_raw or 'price not detected' }}</div>
+        <div class="price unset">{{ l.price_raw or 'price not given' }}</div>
       {% endif %}
       <div class="tags">
         {% if l.listing_kind %}<span class="tag">{{ l.listing_kind }}</span>{% endif %}

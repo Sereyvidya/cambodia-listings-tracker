@@ -147,9 +147,13 @@ BEDROOM_RE = re.compile(r"(\d+)\s*(?:bed(?:room)?s?|br\b)", re.IGNORECASE)
 
 # 120 sqm | 120 sq m | 120 sq.m | 120m2 | 120 m² | 6,218 m² | 120 square meters
 SIZE_SQM_RE = re.compile(
-    r"([\d,]+(?:\.\d+)?)\s*(?:sq\s*\.?\s*m(?:eters?)?\b|sqm\b|m2\b|m²)",
+    r"([\d,]+(?:\.\d+)?)\s*(?:sq\s*\.?\s*m(?:eters?)?\b|sqm\b|m2\b|m²|ម២|ម2|ម៉ែត្រ\s*ការ៉េ)",
     re.IGNORECASE,
 )
+# 3 ha | 4.5 hectares | ៣ ហិកតា (both Khmer spellings of hectare)
+SIZE_HA_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:ha\b|hectares?\b|ហិកតា|ហិចតា)", re.IGNORECASE)
+# Khmer digits ០-៩ -> 0-9 (one character each, so text positions still line up)
+KHMER_DIGITS = str.maketrans("០១២៣៤៥៦៧៨៩", "0123456789")
 # 5x20m | 5 x 20 m | 5m x 20m  (common way land plots are described)
 SIZE_DIMENSIONS_RE = re.compile(
     r"(\d+(?:\.\d+)?)\s*m?\s*[x×]\s*(\d+(?:\.\d+)?)\s*m\b",
@@ -175,8 +179,8 @@ MAP_LINK_RE = re.compile(
 # "$850/m²", "260$/m2", "3.8$/ម៉ែត្រការ៉េ", "$120 per sqm", "/ការ៉េ"
 # (square), "/ឞ2" (a common typo for m2), "/ហិចតា" (hectare), "/ខែ" (month).
 _RATE_LEAD = r"^\s*\+?\s*(?:\$|usd)?\s*\+?\s*(?:/|per\b|ក្នុង)\s*(?:1|១|មួយ)?\s*"
-PER_SQM_AFTER_RE = re.compile(_RATE_LEAD + r"(?:m²|m2|sqm|sq\.?\s*m|ម៉ែត្រ|ម2|ឞ2|ការ៉េ|m\b)", re.IGNORECASE)
-PER_HA_AFTER_RE = re.compile(_RATE_LEAD + r"(?:ha\b|hectare|ហិចតា)", re.IGNORECASE)
+PER_SQM_AFTER_RE = re.compile(_RATE_LEAD + r"(?:m²|m2|sqm|sq\.?\s*m|ម៉ែត្រ|ម2|ម២|ឞ2|ការ៉េ|m\b)", re.IGNORECASE)
+PER_HA_AFTER_RE = re.compile(_RATE_LEAD + r"(?:ha\b|hectare|ហិចតា|ហិកតា)", re.IGNORECASE)
 PER_MONTH_AFTER_RE = re.compile(_RATE_LEAD + r"(?:month|ខែ|mo\b)", re.IGNORECASE)
 
 
@@ -378,7 +382,9 @@ def extract_bedrooms(text):
 def extract_size(text):
     """Returns a normalized size string like '120 sqm' or '5x20m', or
     None. Covers the two common phrasings: a floor-area figure (condos,
-    apartments, houses) and plot dimensions (land)."""
+    apartments, houses) and plot dimensions (land). Khmer digits count
+    too ("៣ ហិកតា" -> 3 ha -> '30000 sqm')."""
+    text = text.translate(KHMER_DIGITS)
     for m in SIZE_SQM_RE.finditer(text):
         # skip the unit of a rate ("$80/1m2", "$850/m²"): not a plot size
         if text[max(0, m.start() - 2):m.start()].rstrip().endswith("/"):
@@ -387,6 +393,10 @@ def extract_size(text):
     m = SIZE_DIMENSIONS_RE.search(text)
     if m:
         return f"{m.group(1)}x{m.group(2)}m"
+    for m in SIZE_HA_RE.finditer(text):
+        if text[max(0, m.start() - 2):m.start()].rstrip().endswith("/"):
+            continue  # "$8500/1ha" is a rate, not a plot size
+        return f"{float(m.group(1)) * 10_000:,.0f} sqm"
     return None
 
 
@@ -479,5 +489,9 @@ def looks_like_listing(text, parsed):
     if parsed["price_value"] is not None or parsed.get("price_per_sqm") is not None:
         return True
     if parsed["property_type"] and parsed["location"]:
+        return True
+    # A property post with its own map link can be pinned exactly even
+    # without a price (dad's rule: a real map link is enough to show it).
+    if parsed["property_type"] and parsed.get("source_maps_link"):
         return True
     return False

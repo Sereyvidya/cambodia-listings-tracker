@@ -393,13 +393,17 @@ def compute_duplicate_link_exclusions(conn):
     for row in dup_links:
         link = row["source_maps_link"]
         members = conn.execute(
-            """SELECT id, price_value, posted_at, fetched_at FROM listings
-               WHERE source_maps_link = ? AND hidden = 0""",
+            """SELECT id, price_value, price_per_sqm, size_text, posted_at, fetched_at
+               FROM listings WHERE source_maps_link = ? AND hidden = 0""",
             (link,),
         ).fetchall()
         distinct_prices = {m["price_value"] for m in members if m["price_value"] is not None}
+        # One plot re-advertised at a new price, or by several agents, still
+        # has one size (or one per-m² rate) under its link: same property.
+        same_size = len({m["size_text"] for m in members}) == 1 and members[0]["size_text"]
+        same_rate = len({m["price_per_sqm"] for m in members}) == 1 and members[0]["price_per_sqm"]
 
-        if len(distinct_prices) <= 1:
+        if len(distinct_prices) <= 1 or same_size or same_rate:
             # Genuine repost/cross-post: keep the newest, flag the rest.
             newest = max(members, key=lambda m: m["posted_at"] or m["fetched_at"] or "")
             exclude_ids = [m["id"] for m in members if m["id"] != newest["id"]]
