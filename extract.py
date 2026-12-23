@@ -66,6 +66,7 @@ SANGKATS = {
     "ទួលសង្កែ": "Tuol Sangke",
     "ច្រាំងចំរេះ": "Chrang Chamres",
     "បឹងកេងកង": "BKK1",  # Khmer original of the "BKK" abbreviation
+    "បឹងត្របែក": "Boeng Trabek", "boeng trabek": "Boeng Trabek", "boeung trabek": "Boeng Trabek",
 }
 
 # Informal/colloquial area names and provincial towns -- not part of the
@@ -134,8 +135,8 @@ SALE_WORDS = ["for sale", "sale", "urgent sale", "selling", "លក់"]
 # could kick off a match that then finds a "$" or "usd" later in the
 # string, well before the regex ever reaches the real price.
 PRICE_USD_RE = re.compile(
-    r"(?:usd\s*\$?|\$)\s*(\d{1,3}(?:\.\d{3})+(?![\d.])|[\d,]+(?:\.\d+)?)\s*k?\b"
-    r"|\b(\d{1,3}(?:\.\d{3})+(?![\d.])|\d[\d,]*(?:\.\d+)?)\s*k?\s*(?:usd|\$|ដុល្លារ)",
+    r"(?:usd[ \t]*\$?|\$)[ \t]*(\d{1,3}(?:\.\d{3})+(?![\d.])|[\d,]+(?:\.\d+)?)[ \t]*(?:k\b|\b|(?=M\b))"
+    r"|\b(\d{1,3}(?:\.\d{3})+(?![\d.])|\d[\d,]*(?:\.\d+)?)[ \t]*k?[ \t]*(?:usd|\$|ដុល្លារ)",
     re.IGNORECASE,
 )
 # 5,000,000 riel | 5 million riel | ៛5,000,000
@@ -157,7 +158,7 @@ SIZE_HA_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:ha\b|hectares?\b|ហិកតា|
 KHMER_DIGITS = str.maketrans("០១២៣៤៥៦៧៨៩", "0123456789")
 # 5x20m | 5 x 20 m | 5m x 20m  (common way land plots are described)
 SIZE_DIMENSIONS_RE = re.compile(
-    r"(\d+(?:\.\d+)?)\s*m?\s*[x×]\s*(\d+(?:\.\d+)?)\s*m\b",
+    r"(\d+(?:\.\d+)?)\s*(?:m|ម)?\s*[x×]\s*(\d+(?:\.\d+)?)\s*(?:m\b|ម)",
     re.IGNORECASE,
 )
 
@@ -180,7 +181,7 @@ MAP_LINK_RE = re.compile(
 # "$850/m²", "260$/m2", "3.8$/ម៉ែត្រការ៉េ", "$120 per sqm", "/ការ៉េ"
 # (square), "/ឞ2" (a common typo for m2), "/ហិចតា" (hectare), "/ខែ" (month).
 _RATE_LEAD = r"^\s*\+?\s*(?:\$|usd)?\s*\+?\s*(?:/|per\b|ក្នុង)\s*(?:1|១|មួយ)?\s*"
-PER_SQM_AFTER_RE = re.compile(_RATE_LEAD + r"(?:m²|m2|sqm|sq\.?\s*m|ម៉ែត្រ|មែត្រ|ម2|ម២|ឞ2|ការ៉េ|m\b)", re.IGNORECASE)
+PER_SQM_AFTER_RE = re.compile(_RATE_LEAD + r"(?:m²|ម²|m2|sqm|sq\.?\s*m|ម៉ែត្រ|មែត្រ|ម2|ម២|ឞ2|ការ៉េ|m\b)", re.IGNORECASE)
 PER_HA_AFTER_RE = re.compile(_RATE_LEAD + r"(?:ha\b|hectare|ហិចតា|ហិកតា)", re.IGNORECASE)
 PER_MONTH_AFTER_RE = re.compile(_RATE_LEAD + r"(?:month|ខែ|mo\b)", re.IGNORECASE)
 
@@ -205,6 +206,9 @@ def size_sqm(size_text):
     return None
 
 
+MILLION_AFTER_RE = re.compile(r"[ \t]*(?:លាន|(?i:million|mil|mn)\b|M\b)")
+
+
 def _amount(num):
     """'1,100,000' / '1.100.000' (dots as thousands) / '14.40' -> float."""
     if re.fullmatch(r"\d{1,3}(?:\.\d{3})+", num):
@@ -217,7 +221,14 @@ def _usd_matches(text):
     out = []
     for m in PRICE_USD_RE.finditer(text):
         raw = m.group(0)
-        value = _amount(m.group(1) or m.group(2))
+        num = m.group(1) or m.group(2)
+        if MILLION_AFTER_RE.match(text, m.end()) and _amount(num.replace(",", ".") if re.fullmatch(r"\d+,\d{1,2}", num) else num) < 1000:
+            # "$1.79 លាន" / "$1,89 លាន" (comma as the decimal point) / "$1.2M"
+            if re.fullmatch(r"\d+,\d{1,2}", num):
+                num = num.replace(",", ".")
+            value = _amount(num) * 1_000_000
+        else:
+            value = _amount(num)
         if "k" in raw.lower():
             value *= 1000
         after = text[m.end():m.end() + 30]

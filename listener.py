@@ -60,6 +60,12 @@ async def store_message(conn, cfg, group_label, message, migrated=False):
     and it has no t.me link of its own, so it links to the group instead."""
     msg_id = -message.id if migrated else message.id
     text = message.message or ""
+    # Links hidden behind words ("ទីតាំង Google Maps") live in the message's
+    # entities, not its text: add them so map links like that are found.
+    hidden = [e.url for e in (message.entities or []) if getattr(e, "url", None)]
+    hidden = [u for u in dict.fromkeys(hidden) if u not in text]
+    if hidden:
+        text += "\n" + "\n".join(hidden)
     parsed = extract.parse_message(text)
     if not extract.looks_like_listing(text, parsed):
         return False

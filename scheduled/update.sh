@@ -35,7 +35,7 @@ FAILED=0
 case "$MODE" in
   fast)
     # 6 hours back, so a run missed while the laptop slept is still covered.
-    step python3 listener.py backfill --only "$FAST_CHANNELS" --days 0.25
+    step python3 listener.py backfill --only "$FAST_CHANNELS" --days 2
     ;;
   full)
     # 5 days back covers Fri -> Tue (4 days) with a day to spare.
