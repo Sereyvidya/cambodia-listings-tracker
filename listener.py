@@ -59,6 +59,8 @@ async def store_message(conn, cfg, group_label, message, migrated=False):
     upgraded from. Its ids restart at 1, so it's stored under a negative id,
     and it has no t.me link of its own, so it links to the group instead."""
     msg_id = -message.id if migrated else message.id
+    if db.is_deleted(conn, group_label, msg_id):
+        return False  # deleted on purpose (Delete button or a repeat copy)
     text = message.message or ""
     # Links hidden behind words ("ទីតាំង Google Maps") live in the message's
     # entities, not its text: add them so map links like that are found.

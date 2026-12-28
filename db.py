@@ -104,6 +104,16 @@ CREATE TABLE IF NOT EXISTS backfilled_channels (
     source_name TEXT PRIMARY KEY,
     first_backfilled_at TEXT NOT NULL
 );
+
+-- Posts deleted from listings (dad's Delete button, repeat copies). Kept
+-- so a later fetch of the same message doesn't add it back.
+CREATE TABLE IF NOT EXISTS deleted_listings (
+    source_name TEXT NOT NULL,
+    message_id INTEGER NOT NULL,
+    reason TEXT,
+    deleted_at TEXT NOT NULL,
+    PRIMARY KEY (source_name, message_id)
+);
 """
 
 # Columns added after the table's first release. init_db() adds any that
@@ -149,9 +159,37 @@ def init_db():
                 conn.execute(f"ALTER TABLE listings ADD COLUMN {name} {coltype}")
 
 
+def is_deleted(conn, source_name, message_id):
+    """True if this post was deleted before and must stay out."""
+    return conn.execute(
+        "SELECT 1 FROM deleted_listings WHERE source_name = ? AND message_id = ?",
+        (source_name, message_id),
+    ).fetchone() is not None
+
+
+def delete_listings(conn, ids, reason):
+    """Delete these listings for good, remembering each post in
+    deleted_listings so it is never stored again. Returns rows deleted."""
+    now = datetime.now(timezone.utc).isoformat()
+    n = 0
+    for i in ids:
+        row = conn.execute("SELECT source_name, message_id FROM listings WHERE id = ?", (i,)).fetchone()
+        if row is None:
+            continue
+        conn.execute(
+            "INSERT OR IGNORE INTO deleted_listings (source_name, message_id, reason, deleted_at) VALUES (?, ?, ?, ?)",
+            (row["source_name"], row["message_id"], reason, now),
+        )
+        n += conn.execute("DELETE FROM listings WHERE id = ?", (i,)).rowcount
+    return n
+
+
 def insert_listing(conn, listing: dict):
     """Insert one listing dict. Silently ignores exact duplicates
-    (same source_name + message_id) via INSERT OR IGNORE."""
+    (same source_name + message_id) via INSERT OR IGNORE, and posts that
+    were deleted before (deleted_listings)."""
+    if is_deleted(conn, listing["source_name"], listing["message_id"]):
+        return
     photo_paths = json.dumps(listing.get("photo_paths") or [])
     conn.execute(
         """
@@ -385,7 +423,7 @@ def _poster(row):
 
 
 def compute_duplicate_link_exclusions(conn):
-    """Flags repeat copies of one listing so the site shows it once.
+    """Deletes repeat copies of one listing so it's kept once.
 
     Copies are the SAME map link (or, for posts without one, the same post
     text -- see extract.make_dedup_hash) by the SAME person at the SAME
@@ -393,8 +431,9 @@ def compute_duplicate_link_exclusions(conn):
     different person posts it, or the price is different, every copy stays.
     Channels in KEEP_ALL_CHANNELS are never flagged.
 
-    Recomputed from scratch each call. Returns (copies flagged, 0); the
-    second value is kept for callers that print it."""
+    The older copies are deleted from the database (dad's wish), and
+    remembered in deleted_listings so they aren't fetched again. Returns
+    (copies deleted, 0); the second value is kept for callers that print it."""
     conn.execute("UPDATE listings SET is_duplicate_link = 0")
     rows = conn.execute(
         """SELECT id, source_name, source_maps_link, dedup_hash, contact, posted_by,
@@ -417,8 +456,7 @@ def compute_duplicate_link_exclusions(conn):
         if len(members) > 1:
             newest = max(members, key=lambda m: m["posted_at"] or m["fetched_at"] or "")
             flagged += [m["id"] for m in members if m["id"] != newest["id"]]
-    conn.executemany("UPDATE listings SET is_duplicate_link = 1 WHERE id = ?", [(i,) for i in flagged])
-    return len(flagged), 0
+    return delete_listings(conn, flagged, "repeat copy"), 0
 
 
 def find_synced_duplicate(conn, dedup_hash, exclude_id):

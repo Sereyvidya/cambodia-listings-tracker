@@ -1,10 +1,10 @@
-"""Copy listings hidden on the published site into listings.db.
+"""Delete listings that were deleted on the published site from listings.db.
 
-The site's hide service (worker/) keeps {listing id: hidden?}. This sets
-listings.hidden to match for those ids, so they're left out of the next
-publish (family site and clean site). An undone hide (false) un-hides.
-Ids that were never touched on the site are left alone, so listings hidden
-from the local dashboard stay hidden.
+The site's Delete button service (worker/) keeps {listing id: deleted?}.
+Every id marked true is deleted from listings.db for good (dad's wish) and
+remembered in deleted_listings, so the same post is never fetched back in.
+Undo on the site only works until this runs. Listings hidden the old way
+(listings.hidden = 1, e.g. from the local dashboard) are deleted too.
 
 Run by scheduled/update.sh before publishing. The service address is read
 from docs/assets/hide.js (const API); if it's empty, this does nothing.
@@ -41,15 +41,11 @@ def main():
     except (requests.RequestException, ValueError) as e:
         sys.exit(f"Web hides: couldn't reach {api}: {e}")
 
-    hide = [int(i) for i, v in changes.items() if v]
-    unhide = [int(i) for i, v in changes.items() if not v]
+    gone = [int(i) for i, v in changes.items() if v]
     with db.get_conn() as conn:
-        n_hide = sum(conn.execute("UPDATE listings SET hidden = 1 WHERE id = ? AND hidden = 0", (i,)).rowcount
-                     for i in hide)
-        n_unhide = sum(conn.execute("UPDATE listings SET hidden = 0 WHERE id = ? AND hidden = 1", (i,)).rowcount
-                       for i in unhide)
-    print(f"Web hides: {len(hide)} hidden on the site ({n_hide} new), {n_unhide} un-hidden")
-
+        old_hidden = [r[0] for r in conn.execute("SELECT id FROM listings WHERE hidden = 1")]
+        n = db.delete_listings(conn, gone + old_hidden, "deleted on the site")
+    print(f"Web deletes: {len(gone)} deleted on the site, {n} removed from the database now")
 
 if __name__ == "__main__":
     main()

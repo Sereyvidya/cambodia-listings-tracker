@@ -80,7 +80,7 @@ def main():
         print(f"Source map links: resolved {src_resolved}/{src_checked} to precise coordinates")
 
         reposts, reused_groups = db.compute_duplicate_link_exclusions(conn)
-        print(f"Duplicates: hid {reposts} repeat cop(ies) by the same person at the same price")
+        print(f"Duplicates: deleted {reposts} repeat cop(ies) by the same person at the same price")
 
         if cfg.get("google_sheets", {}).get("enabled"):
             import sheets_sync

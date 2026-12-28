@@ -48,7 +48,7 @@ case "$MODE" in
     echo "usage: update.sh fast|full"; exit 2 ;;
 esac
 
-# Listings dad hid on the site (worker/) come off the data before publishing.
+# Listings dad deleted on the site (worker/) are deleted from the data before publishing.
 step python3 apply_web_hides.py
 # Publish even if one source failed, so the others still go out.
 step python3 sync.py

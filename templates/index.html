@@ -127,7 +127,7 @@
           {% if l.pin_link %}<a class="link-pill" href="{{ l.pin_link }}" target="_blank" rel="noopener">{{ 'map' if l.pin_tier == 'real_link' else 'approx. map' }}</a>{% endif %}
           {% if l.message_link %}<a class="link-pill primary" href="{{ l.message_link }}" target="_blank" rel="noopener">open</a>{% endif %}
           <form method="post" action="{{ url_for('hide', listing_id=l.id) }}" style="display:inline;">
-            <button type="submit" class="link-pill" title="Hide this listing from the dashboard and the published site">hide</button>
+            <button type="submit" class="link-pill" title="Delete this listing from the database and the published site">delete</button>
           </form>
         </span>
       </div>

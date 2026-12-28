@@ -113,7 +113,7 @@ def map_view():
 @app.route("/hide/<int:listing_id>", methods=["POST"])
 def hide(listing_id):
     with db.get_conn() as conn:
-        conn.execute("UPDATE listings SET hidden = 1 WHERE id = ?", (listing_id,))
+        db.delete_listings(conn, [listing_id], "deleted on the dashboard")
     return redirect(request.referrer or url_for("index"))
 
 
