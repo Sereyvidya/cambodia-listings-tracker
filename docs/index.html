@@ -87,14 +87,14 @@
   <span class="js-sel-count">Tap listings to select them</span>
   <span class="spacer"></span>
   <button type="button" class="btn ghost" id="sel-cancel">Cancel</button>
-  <button type="button" class="btn danger" id="sel-hide" disabled>Hide</button>
+  <button type="button" class="btn danger" id="sel-hide" disabled>Delete</button>
 </div>
 <div class="toast" id="toast" hidden><span class="toast-text"></span><button type="button" class="toast-undo">Undo</button></div>
 
 <dialog class="sign-in" id="sign-in">
   <form method="dialog">
-    <h2>Sign in to hide listings</h2>
-    <p>Hidden listings disappear from the list and the map for everyone.</p>
+    <h2>Sign in to delete listings</h2>
+    <p>Deleted listings disappear from the list and the map for everyone, and are removed from the database at the next update.</p>
     <input class="field" type="password" name="passcode" placeholder="Passcode" autocomplete="current-password" required>
     <p class="err" hidden>That passcode isn't right.</p>
     <div class="actions">
@@ -166,7 +166,7 @@
       bar.querySelector(".js-sel-count").textContent =
         selected.size ? `${selected.size} selected` : "Tap listings to select them";
       hideBtn.disabled = !selected.size;
-      hideBtn.textContent = selected.size ? `Hide ${selected.size}` : "Hide";
+      hideBtn.textContent = selected.size ? `Delete ${selected.size}` : "Delete";
     }
     function setMode(on) {
       document.body.classList.toggle("selecting", on);
@@ -230,7 +230,7 @@
       listings = listings.filter(l => !selected.has(l.id));
       setMode(false);
       render();
-      showToast(`Hid ${ids.length} listing${ids.length === 1 ? "" : "s"}`, async () => {
+      showToast(`Deleted ${ids.length} listing${ids.length === 1 ? "" : "s"}`, async () => {
         try {
           await LT.Hide.set(ids, false);
           listings = listings.concat(removed).sort((a, b) => a._i - b._i);
