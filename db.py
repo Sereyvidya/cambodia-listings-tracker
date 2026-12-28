@@ -7,6 +7,7 @@ extract.py:dedup_hash) rather than exact, because the same unit gets
 reposted with slightly different wording all the time.
 """
 
+import re
 import sqlite3
 import json
 from datetime import datetime, timedelta, timezone
@@ -27,11 +28,21 @@ DB_PATH = Path(__file__).parent / "listings.db"
 #    site (APS ~1 km, Pointer 150-500 m), so approximate, but at least as
 #    precise as a sangkat centroid.
 # Every branch needs lat/lon already resolved to actually place a pin.
+# Channels dad wants in full: every post is kept (no listing filter), none
+# is removed as a duplicate, and all are published -- in the list even
+# when there's no location to pin.
+KEEP_ALL_CHANNELS = ("VaVireakProperties", "MeanSambathProperties")
+
+
+def keeps_everything(source_name):
+    return (source_name or "").lower() in {c.lower() for c in KEEP_ALL_CHANNELS}
+
+
 _PUBLISH_GATE_SQL = """(
-    (source_maps_link IS NOT NULL AND is_duplicate_link = 0)
+    source_maps_link IS NOT NULL
     OR (khan IS NOT NULL AND sangkat IS NOT NULL)
     OR approx_coords = 1
-) AND lat IS NOT NULL"""
+) AND lat IS NOT NULL AND is_duplicate_link = 0"""
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS listings (
@@ -240,7 +251,9 @@ def pin_info(row):
       - None: doesn't qualify for a pin at all.
     display_link is whichever link is appropriate to show for that tier
     (None for the non-qualifying case)."""
-    if row["source_maps_link"] and not row["is_duplicate_link"] and row["lat"] is not None:
+    if row["is_duplicate_link"]:
+        return None, None
+    if row["source_maps_link"] and row["lat"] is not None:
         return "real_link", row["source_maps_link"]
     if (row["approx_coords"] or (row["khan"] and row["sangkat"])) and row["lat"] is not None:
         return "sangkat_khan", row["maps_link"]
@@ -362,64 +375,50 @@ def mark_source_map_resolved(conn, listing_id, ok=True):
     )
 
 
+def _poster(row):
+    """Who is advertising: the phone number in the post (so one agent
+    cross-posting to several channels counts once), else who posted it."""
+    digits = re.sub(r"\D", "", row["contact"] or "")
+    if digits.startswith("855"):
+        digits = "0" + digits[3:]
+    return digits or (row["posted_by"] or row["source_name"] or "").lower()
+
+
 def compute_duplicate_link_exclusions(conn):
-    """Flags listings whose source_maps_link is shared with other visible
-    listings, so Sheets/Telegram/Earth/the published site only ever show
-    a trustworthy, one-per-property set of real map links. Two distinct
-    patterns show up in practice, and they need opposite handling:
+    """Flags repeat copies of one listing so the site shows it once.
 
-    - The SAME unit reposted over time, or cross-posted to another
-      channel, with the same price each time -- a genuine duplicate.
-      Keep only the most recently posted copy, flag the rest.
-    - The SAME link reused across visibly DIFFERENT properties (very
-      different prices under one link) -- some channels paste one fixed
-      reference point (e.g. their office) into every post instead of a
-      real per-listing pin. None of these are trustworthy as "this pin is
-      where THIS property is", so the whole group gets flagged, not just
-      the extras.
+    Copies are the SAME map link (or, for posts without one, the same post
+    text -- see extract.make_dedup_hash) by the SAME person at the SAME
+    price: only the most recently posted copy stays. Dad's rule: when a
+    different person posts it, or the price is different, every copy stays.
+    Channels in KEEP_ALL_CHANNELS are never flagged.
 
-    Recomputed from scratch each call (it's cheap, and re-running sync.py
-    after new backfills needs a full recheck, not an incremental one)."""
+    Recomputed from scratch each call. Returns (copies flagged, 0); the
+    second value is kept for callers that print it."""
     conn.execute("UPDATE listings SET is_duplicate_link = 0")
-
-    dup_links = conn.execute(
-        """SELECT source_maps_link FROM listings
-           WHERE hidden = 0 AND source_maps_link IS NOT NULL
-           GROUP BY source_maps_link HAVING COUNT(*) > 1"""
+    rows = conn.execute(
+        """SELECT id, source_name, source_maps_link, dedup_hash, contact, posted_by,
+                  price_value, price_per_sqm, posted_at, fetched_at
+           FROM listings WHERE hidden = 0"""
     ).fetchall()
+    groups = {}
+    for r in rows:
+        if keeps_everything(r["source_name"]):
+            continue
+        same = ("link", r["source_maps_link"]) if r["source_maps_link"] else (
+            ("text", r["dedup_hash"]) if r["dedup_hash"] else None)
+        if same is None:
+            continue
+        price = r["price_value"] if r["price_value"] is not None else r["price_per_sqm"]
+        groups.setdefault((same, _poster(r), price), []).append(r)
 
-    reposts_collapsed = 0
-    reused_link_groups = 0
-    for row in dup_links:
-        link = row["source_maps_link"]
-        members = conn.execute(
-            """SELECT id, price_value, price_per_sqm, size_text, posted_at, fetched_at
-               FROM listings WHERE source_maps_link = ? AND hidden = 0""",
-            (link,),
-        ).fetchall()
-        distinct_prices = {m["price_value"] for m in members if m["price_value"] is not None}
-        # One plot re-advertised at a new price, or by several agents, still
-        # has one size (or one per-m² rate) under its link: same property.
-        same_size = len({m["size_text"] for m in members}) == 1 and members[0]["size_text"]
-        same_rate = len({m["price_per_sqm"] for m in members}) == 1 and members[0]["price_per_sqm"]
-
-        if len(distinct_prices) <= 1 or same_size or same_rate:
-            # Genuine repost/cross-post: keep the newest, flag the rest.
+    flagged = []
+    for members in groups.values():
+        if len(members) > 1:
             newest = max(members, key=lambda m: m["posted_at"] or m["fetched_at"] or "")
-            exclude_ids = [m["id"] for m in members if m["id"] != newest["id"]]
-            reposts_collapsed += len(exclude_ids)
-        else:
-            # Reused reference point across different properties: none of
-            # them get to claim this pin.
-            exclude_ids = [m["id"] for m in members]
-            reused_link_groups += 1
-
-        conn.executemany(
-            "UPDATE listings SET is_duplicate_link = 1 WHERE id = ?",
-            [(i,) for i in exclude_ids],
-        )
-
-    return reposts_collapsed, reused_link_groups
+            flagged += [m["id"] for m in members if m["id"] != newest["id"]]
+    conn.executemany("UPDATE listings SET is_duplicate_link = 1 WHERE id = ?", [(i,) for i in flagged])
+    return len(flagged), 0
 
 
 def find_synced_duplicate(conn, dedup_hash, exclude_id):

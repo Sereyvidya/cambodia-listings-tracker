@@ -67,7 +67,13 @@ async def store_message(conn, cfg, group_label, message, migrated=False):
     if hidden:
         text += "\n" + "\n".join(hidden)
     parsed = extract.parse_message(text)
-    if not extract.looks_like_listing(text, parsed):
+    if db.keeps_everything(group_label):
+        # Dad wants every post from these channels, listing-like or not; only
+        # skip a post with nothing in it (an album's extra photos are skipped
+        # by the callers: the caption's message stands for the whole album).
+        if not text.strip() and not message.photo:
+            return False
+    elif not extract.looks_like_listing(text, parsed):
         return False
 
     photo_paths = []
@@ -132,7 +138,7 @@ async def backfill(client, cfg, only=None, days_override=None):
                     if message.date and message.date < since:
                         break
                     seen += 1
-                    if message.message:
+                    if message.message or (message.photo and not message.grouped_id):
                         if await store_message(conn, cfg, group, message):
                             kept += 1
                 # A group upgraded to a supergroup keeps its older posts in the
@@ -145,7 +151,7 @@ async def backfill(client, cfg, only=None, days_override=None):
                             if message.date and message.date < since:
                                 break
                             seen += 1
-                            if message.message:
+                            if message.message or (message.photo and not message.grouped_id):
                                 if await store_message(conn, cfg, group, message, migrated=True):
                                     kept += 1
                 print(f"  scanned {seen} messages, kept {kept} as listing candidates")

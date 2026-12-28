@@ -65,6 +65,13 @@ def export():
     db.init_db()
     with db.get_conn() as conn:
         rows = db.query_listings(conn, has_pin="yes", limit=50000)
+        # Dad's keep-everything channels go out in full, pinned or not
+        # (unpinned ones show in the list only).
+        seen = {r["id"] for r in rows}
+        for name in db.KEEP_ALL_CHANNELS:
+            rows += [r for r in db.query_listings(conn, source_name=name, limit=50000)
+                     if r["id"] not in seen]
+        rows.sort(key=lambda r: r["posted_at"] or r["fetched_at"] or "", reverse=True)
 
     DOCS_PHOTOS_DIR.mkdir(parents=True, exist_ok=True)
     listings = []
