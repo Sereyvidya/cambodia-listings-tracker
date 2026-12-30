@@ -141,7 +141,9 @@ _MIGRATED_COLUMNS = {
 
 @contextmanager
 def get_conn():
-    conn = sqlite3.connect(DB_PATH)
+    # Wait (up to 10 min) for another run's write instead of failing with
+    # "database is locked".
+    conn = sqlite3.connect(DB_PATH, timeout=600)
     conn.row_factory = sqlite3.Row
     try:
         yield conn

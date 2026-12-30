@@ -156,7 +156,7 @@ BEDROOM_RE = re.compile(r"(\d+)\s*(?:bed(?:room)?s?|br\b)", re.IGNORECASE)
 
 # 120 sqm | 120 sq m | 120 sq.m | 120m2 | 120 m² | 6,218 m² | 120 square meters
 SIZE_SQM_RE = re.compile(
-    r"([\d,]+(?:\.\d+)?)\s*(?:sq\s*\.?\s*m(?:eters?)?\b|sqm\b|m2\b|m²|ម២|ម2|ម៉ែត្រ\s*ការ៉េ)",
+    r"([\d,]+(?:\.\d+)?)\s*(?:sq\s*\.?\s*m(?:eters?)?\b|sqm\b|m2\b|m/2\b|m²|ម២|ម2|ម៉ែត្រ\s*ការ៉េ)",
     re.IGNORECASE,
 )
 # 3 ha | 4.5 hectares | ៣ ហិកតា (both Khmer spellings of hectare)
@@ -189,6 +189,12 @@ MAP_LINK_RE = re.compile(
 # (square), "/ឞ2" (a common typo for m2), "/ហិចតា" (hectare), "/ខែ" (month).
 _RATE_LEAD = r"^\s*\+?\s*(?:\$|usd)?\s*\+?\s*(?:/|per\b|ក្នុង)\s*(?:1|១|មួយ)?\s*"
 PER_SQM_AFTER_RE = re.compile(_RATE_LEAD + r"(?:m²|ម²|m2|sqm|sq\.?\s*m|ម៉ែត្រ|មែត្រ|ម2|ម២|ឞ2|ការ៉េ|m\b)", re.IGNORECASE)
+# "$2500m/2": the unit straight after the amount ("m/2" is a way of writing m²)
+PER_SQM_TIGHT_RE = re.compile(r"^\s*m/2\b", re.IGNORECASE)
+# The rate named BEFORE the amount: "Asking price per m²: $2,000"
+PER_SQM_BEFORE_RE = re.compile(
+    r"(?:per|/)\s*(?:1\s*)?(?:m²|m2|m/2|sqm|sq\.?\s*m(?:eter)?|square\s*met(?:er|re))\s*(?:is\s*)?[:：=\-–]?\s*(?:usd|\$)?\s*$",
+    re.IGNORECASE)
 PER_HA_AFTER_RE = re.compile(_RATE_LEAD + r"(?:ha\b|hectare|ហិចតា|ហិកតា)", re.IGNORECASE)
 PER_MONTH_AFTER_RE = re.compile(_RATE_LEAD + r"(?:month|ខែ|mo\b)", re.IGNORECASE)
 
@@ -239,7 +245,9 @@ def _usd_matches(text):
         if "k" in raw.lower():
             value *= 1000
         after = text[m.end():m.end() + 30]
-        if PER_SQM_AFTER_RE.search(after) and value <= MAX_RATE_PER_SQM:
+        before = text[max(0, m.start() - 30):m.start()]
+        if (PER_SQM_AFTER_RE.search(after) or PER_SQM_TIGHT_RE.search(after)
+                or PER_SQM_BEFORE_RE.search(before)) and value <= MAX_RATE_PER_SQM:
             kind = "per_sqm"
         elif PER_HA_AFTER_RE.search(after):
             kind, value = "per_sqm", value / 10_000
@@ -433,8 +441,8 @@ def extract_size(text):
     text = text.translate(KHMER_DIGITS)
     for m in SIZE_SQM_RE.finditer(text):
         # skip the unit of a rate ("$80/1m2", "$850/m²"): not a plot size
-        if text[max(0, m.start() - 2):m.start()].rstrip().endswith("/"):
-            continue
+        if text[max(0, m.start() - 2):m.start()].rstrip().endswith(("/", "$")):
+            continue  # "$80/1m2" / "$2500m/2" is a rate, not a plot size
         return f"{m.group(1)} sqm"
     m = SIZE_DIMENSIONS_RE.search(text)
     if m:
